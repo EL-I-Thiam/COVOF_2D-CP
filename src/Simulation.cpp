@@ -62,8 +62,7 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
         std::fill(fields.p_old.begin(), fields.p_old.end(), p_init_val);
         std::fill(fields.T.begin(), fields.T.end(), T_init_val);
         std::fill(fields.T_old.begin(), fields.T_old.end(), T_init_val);
-        double cv_val = (config.fluid2.cv > 0.0) ? config.fluid2.cv : 717.5;
-        std::fill(fields.energy.begin(), fields.energy.end(), cv_val * T_init_val);
+        std::fill(fields.T_nm1.begin(), fields.T_nm1.end(), T_init_val);
     }
 
     // 4. Initialisation du module d'interface et des conditions initiales
@@ -253,8 +252,9 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
         MpiComm::apply_boundary_conditions(mesh, config.bc, fields, false);
     }
 
-    // Initialisation du champ thermique si activé
-    if (config.enable_energy) {
+    // Initialisation du champ thermique et énergie totale si activés
+    if (config.enable_energy &&
+        (!config.compressible || std::abs(config.bc.left.T_val) > 1.0e-12 || std::abs(config.bc.right.T_val) > 1.0e-12)) {
         // Boucle spatiale sur les cellules locales selon l'axe vertical Y (ordonnées)
         for (int j = 1; j <= mesh.ny_local; ++j) {
             // Boucle spatiale sur les cellules locales selon l'axe horizontal X (abscisses)
@@ -267,6 +267,37 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
         }
         MpiComm::sync_cell_scalar(mesh, fields.T);
         MpiComm::apply_thermal_boundary_conditions(mesh, config.bc, fields);
+    }
+    if (config.compressible) {
+        if (config.enable_energy) {
+            MpiComm::apply_thermal_boundary_conditions(mesh, config.bc, fields);
+        }
+        fields.T_old = fields.T;
+        fields.T_nm1 = fields.T;
+        auto phase_eint = [](const FluidProperties& fl, double T_val, double rho_val) {
+            EOS::Type et = EOS::parse_type(fl.eos);
+            double gam = (fl.gamma > 1.0) ? fl.gamma : 1.4;
+            double cv_f = (fl.cv > 0.0) ? fl.cv : ((fl.r_gas > 0.0) ? fl.r_gas / (gam - 1.0) : 717.5);
+            if (et == EOS::Type::NASG) {
+                double covol = (rho_val > 1.0e-6) ? std::max(0.0, 1.0 / rho_val - fl.b_nasg) : 0.0;
+                return cv_f * T_val + fl.q_nasg + fl.p_inf * covol;
+            }
+            return cv_f * T_val;
+        };
+        for (int j = 0; j <= mesh.ny_local + 1; ++j) {
+            for (int i = 0; i <= mesh.nx_local + 1; ++i) {
+                int c = mesh.cell_idx(i, j);
+                double c_frac = config.enable_two_phase ? std::clamp(fields.C[c], 0.0, 1.0) : 1.0;
+                double e1 = phase_eint(config.fluid1, fields.T[c], fields.rho[c]);
+                double e2 = config.enable_two_phase ? phase_eint(config.fluid2, fields.T[c], fields.rho[c]) : e1;
+                double uc = (i >= 1 && i <= mesh.nx_local) ? 0.5 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]) : 0.0;
+                double vc = (j >= 1 && j <= mesh.ny_local) ? 0.5 * (fields.v[mesh.v_idx(i, j)] + fields.v[mesh.v_idx(i, j + 1)]) : 0.0;
+                fields.energy[c] = c_frac * e1 + (1.0 - c_frac) * e2 + 0.5 * (uc * uc + vc * vc);
+                fields.rho_e[c] = fields.rho[c] * fields.energy[c];
+            }
+        }
+        MpiComm::sync_cell_scalar(mesh, fields.energy);
+        MpiComm::sync_cell_scalar(mesh, fields.rho_e);
     }
 
     // 5. Initialisation du solveur Navier-Stokes et des préconditionneurs
@@ -425,12 +456,14 @@ void Simulation::run() {
         if (step > 1) {
             fields.u_nm1 = fields.u_old;
             fields.v_nm1 = fields.v_old;
+            fields.T_nm1 = fields.T_old;
             fields.rho_u_nm1 = fields.rho_u_old;
             fields.rho_v_nm1 = fields.rho_v_old;
             fields.has_nm1 = true;
         } else {
             fields.u_nm1 = fields.u;
             fields.v_nm1 = fields.v;
+            fields.T_nm1 = fields.T;
             fields.rho_u_nm1 = fields.rho_u;
             fields.rho_v_nm1 = fields.rho_v;
             fields.has_nm1 = false;
@@ -517,16 +550,16 @@ void Simulation::run() {
             }
         }
 
-        // 7.2 Mise à jour barotrope des masses volumiques rho_m(p^{n+1}) en régime diphasique compressible
-        if (config.compressible && config.enable_two_phase) {
-            tracker.update_physical_properties(mesh, fields);
-        }
-
-        // 7.5 Résolution de l'énergie (totale si compressible non-isotherme, thermique si Boussinesq)
+        // 7.2 Résolution de l'énergie (totale si compressible non-isotherme, thermique si Boussinesq)
         if (config.compressible && config.enable_energy) {
             ns_solver.solve_total_energy(fields, dt);
         } else if (config.enable_energy) {
             ns_solver.solve_energy(fields, dt);
+        }
+
+        // 7.5 Mise à jour des propriétés EOS (rho préservé en monophasique SSP-RK3; reconstruit depuis C en diphasique)
+        if (config.compressible) {
+            tracker.update_physical_properties(mesh, fields, (!config.enable_two_phase) && config.enable_ssp_rk3_momentum);
         }
 
         // Calcul et assignation numérique
@@ -576,7 +609,7 @@ void Simulation::run() {
         }
 
         // Détection de convergence stationnaire
-        if (config.steady_state_tol > 0.0 && step > 10 && global_du_max < config.steady_state_tol) {
+        if (!config.enable_two_phase && config.steady_state_tol > 0.0 && step > 10 && global_du_max < config.steady_state_tol) {
             // Évaluation de la condition de contrôle
             if (mesh.rank == 0) {
                 // Calcul et assignation numérique

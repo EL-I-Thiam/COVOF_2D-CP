@@ -326,7 +326,8 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
     // =========================================================================
     // 1. Équation de Quantité de Mouvement en u (Faces verticales)
     // =========================================================================
-    const double alpha_time = (is_gear() && fields_old.has_nm1) ? 1.5 : 1.0;
+    const double alpha_time = (!enable_ssp_rk3_momentum && is_gear() && fields_old.has_nm1) ? 1.5 : 1.0;
+    const bool use_conv = enable_convection && !(compressible && enable_ssp_rk3_momentum);
     const bool is_mono = is_monolithic();
     const bool is_al = is_augmented_lagrangian();
     const bool is_ab2 = (convective_linearization == "ADAMS_BASHFORTH" || convective_linearization == "AB2");
@@ -393,7 +394,7 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
             double val = (alpha_time * rho_u / dt) * tf.u[mesh.u_idx(i, j)] * dvol;
 
             // Terme convectif semi-implicite F_uu (forme advective non-conservative a densite harmonique)
-            if (enable_convection) {
+            if (use_conv) {
                 double F_E = 0.0, F_W = 0.0, F_N = 0.0, F_S = 0.0;
                 compute_u_conv_fluxes(mesh, fields_old, is_ab2, u_ref, v_ref, i, j, dx, dy, F_E, F_W, F_N, F_S);
 
@@ -436,7 +437,7 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
             }
 
             // Termes visqueux implicites d'ordre 2 (Caltagirone et al. - Annexe A)
-            // (a) Viscosité d'élongation 2*mu d2u/dx2
+            // (a) Viscosité d'élongation 2*mu*du/dx - (2/3)*mu*div(u) si compressible
             double mu_cell_E = fields_old.mu[mesh.cell_idx(i, j)];
             // Déclaration de variable typée
             double mu_cell_W = fields_old.mu[mesh.cell_idx(i - 1, j)];
@@ -444,6 +445,10 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
             double diff_elong_E = 2.0 * mu_cell_E * (tf.u[mesh.u_idx(i + 1, j)] - tf.u[mesh.u_idx(i, j)]) / dx * dy;
             // Déclaration de variable typée
             double diff_elong_W = 2.0 * mu_cell_W * (tf.u[mesh.u_idx(i, j)] - tf.u[mesh.u_idx(i - 1, j)]) / dx * dy;
+            if (compressible) {
+                diff_elong_E -= (2.0 / 3.0) * mu_cell_E * div_cell[c_idx(i, j)] * dy;
+                diff_elong_W -= (2.0 / 3.0) * mu_cell_W * div_cell[c_idx(i - 1, j)] * dy;
+            }
             // Calcul et assignation numérique
             val -= (diff_elong_E - diff_elong_W);
 
@@ -526,7 +531,7 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
             double val = (alpha_time * rho_v / dt) * tf.v[mesh.v_idx(i, j)] * dvol;
 
             // Terme convectif semi-implicite F_vv (forme advective non-conservative a densite harmonique)
-            if (enable_convection) {
+            if (use_conv) {
                 double F_E = 0.0, F_W = 0.0, F_N = 0.0, F_S = 0.0;
                 compute_v_conv_fluxes(mesh, fields_old, is_ab2, u_ref, v_ref, i, j, dx, dy, F_E, F_W, F_N, F_S);
 
@@ -568,8 +573,8 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
                 }
             }
 
-            // Termes visqueux implicites d'ordre 2
-            // (a) Viscosité d'élongation 2*mu d2v/dy2
+            // Termes visqueux implicites d'ordre 2 (- 2/3*mu*div(u) si compressible)
+            // (a) Viscosité d'élongation 2*mu*dv/dy - (2/3)*mu*div(u) si compressible
             double mu_cell_N = fields_old.mu[mesh.cell_idx(i, j)];
             // Déclaration de variable typée
             double mu_cell_S = fields_old.mu[mesh.cell_idx(i, j - 1)];
@@ -577,6 +582,10 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
             double diff_elong_N = 2.0 * mu_cell_N * (tf.v[mesh.v_idx(i, j + 1)] - tf.v[mesh.v_idx(i, j)]) / dy * dx;
             // Déclaration de variable typée
             double diff_elong_S = 2.0 * mu_cell_S * (tf.v[mesh.v_idx(i, j)] - tf.v[mesh.v_idx(i, j - 1)]) / dy * dx;
+            if (compressible) {
+                diff_elong_N -= (2.0 / 3.0) * mu_cell_N * div_cell[c_idx(i, j)] * dx;
+                diff_elong_S -= (2.0 / 3.0) * mu_cell_S * div_cell[c_idx(i, j - 1)] * dx;
+            }
             // Calcul et assignation numérique
             val -= (diff_elong_N - diff_elong_S);
 
@@ -645,10 +654,28 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
                 } else if (compressible) {
                     int c = mesh.cell_idx(i, j);
                     double chi = (fields_old.chi_T.size() > (size_t)c) ? fields_old.chi_T[c] : 0.0;
-                    // Terme temporel implicite de pression (chi / dt) * p^{n+1}
-                    val_p += (chi / dt) * tf.p[c] * dvol;
-                    // Terme convectif chi * (v^{n+1} . grad(p^n)) (négligeable à bas Mach)
-                    // val_p += chi * (u_c * dp_dx + v_c * dp_dy) * dvol;
+                    double p_n_E = fields_old.p[mesh.cell_idx(i + 1, j)];
+                    double p_n_W = fields_old.p[mesh.cell_idx(i - 1, j)];
+                    double p_n_N = fields_old.p[mesh.cell_idx(i, j + 1)];
+                    double p_n_S = fields_old.p[mesh.cell_idx(i, j - 1)];
+                    double dp_dx = (p_n_E - p_n_W) / (2.0 * dx);
+                    double dp_dy = (p_n_N - p_n_S) / (2.0 * dy);
+                    double u_c_tf = 0.5 * (tf.u[mesh.u_idx(i, j)] + tf.u[mesh.u_idx(i + 1, j)]);
+                    double v_c_tf = 0.5 * (tf.v[mesh.v_idx(i, j)] + tf.v[mesh.v_idx(i, j + 1)]);
+                    // Éq. 12a Fluids 2024 : (chi / dt)*p^{n+1} + chi*(v^{n+1}.grad(p^n)) + beta*(v^{n+1}.grad(T^n)) + div(v^{n+1})
+                    val_p += (chi / dt) * tf.p[c] * dvol + chi * (u_c_tf * dp_dx + v_c_tf * dp_dy) * dvol;
+                    if (enable_energy) {
+                        double c_frac = enable_two_phase ? std::clamp(fields_old.C[c], 0.0, 1.0) : 1.0;
+                        double p_val = fields_old.p[c];
+                        double T_val = fields_old.T[c];
+                        double rho_val = fields_old.rho[c];
+                        double b1 = EOS::compute_beta_thermal(EOS::parse_type(fluid1.eos), fluid1, p_val, T_val, rho_val);
+                        double b2 = enable_two_phase ? EOS::compute_beta_thermal(EOS::parse_type(fluid2.eos), fluid2, p_val, T_val, rho_val) : b1;
+                        double beta_th = c_frac * b1 + (1.0 - c_frac) * b2;
+                        double dT_dx = (fields_old.T[mesh.cell_idx(i + 1, j)] - fields_old.T[mesh.cell_idx(i - 1, j)]) / (2.0 * dx);
+                        double dT_dy = (fields_old.T[mesh.cell_idx(i, j + 1)] - fields_old.T[mesh.cell_idx(i, j - 1)]) / (2.0 * dy);
+                        val_p += beta_th * (u_c_tf * dT_dx + v_c_tf * dT_dy) * dvol;
+                    }
                 }
 
                 // Calcul et assignation numérique
@@ -673,13 +700,54 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
     // Déclaration de variable typée
     int v_ny = mesh.ny_local + (mesh.is_boundary_top ? 1 : 0);
 
+    const bool use_conv = enable_convection && !(compressible && enable_ssp_rk3_momentum);
+    const bool use_gear = (!enable_ssp_rk3_momentum && is_gear() && fields.has_nm1);
+    const double alpha_time = use_gear ? 1.5 : 1.0;
+
+    // Précalcul du terme de compensation compressible C-AAL (r_eff * S_comp) pour cohérence avec -grad(r*div)
+    std::vector<double> s_caal;
+    const bool use_caal_comp = is_augmented_lagrangian() &&
+                               (is_caal() || (compressible && !is_aal_incompressible())) &&
+                               dt > 1.0e-30;
+    if (use_caal_comp) {
+        s_caal.assign(mesh.nx_ghost * mesh.ny_ghost, 0.0);
+        for (int j = 1; j <= mesh.ny_local; ++j) {
+            for (int i = 1; i <= mesh.nx_local; ++i) {
+                int c = mesh.cell_idx(i, j);
+                double chi = (fields.chi_T.size() > (size_t)c) ? fields.chi_T[c] : 0.0;
+                double r_eff = (adaptative_al && !fields.r_aal.empty()) ? fields.r_aal[c] : r_al;
+                double p_n = (fields.p_old.size() > (size_t)c) ? fields.p_old[c] : fields.p[c];
+                double uc = 0.5 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
+                double vc = 0.5 * (fields.v[mesh.v_idx(i, j)] + fields.v[mesh.v_idx(i, j + 1)]);
+                double dp_dx = (fields.p_old[mesh.cell_idx(i + 1, j)] - fields.p_old[mesh.cell_idx(i - 1, j)]) / (2.0 * dx);
+                double dp_dy = (fields.p_old[mesh.cell_idx(i, j + 1)] - fields.p_old[mesh.cell_idx(i, j - 1)]) / (2.0 * dy);
+                double s_val = (chi / dt) * (fields.p[c] - p_n) + chi * (uc * dp_dx + vc * dp_dy);
+                if (enable_energy) {
+                    double c_frac = enable_two_phase ? std::clamp(fields.C[c], 0.0, 1.0) : 1.0;
+                    double b1 = EOS::compute_beta_thermal(EOS::parse_type(fluid1.eos), fluid1, fields.p_old[c], fields.T[c], fields.rho[c]);
+                    double b2 = enable_two_phase ? EOS::compute_beta_thermal(EOS::parse_type(fluid2.eos), fluid2, fields.p_old[c], fields.T[c], fields.rho[c]) : b1;
+                    double beta_th = c_frac * b1 + (1.0 - c_frac) * b2;
+                    double T_prev = (fields.T_nm1.size() > (size_t)c) ? fields.T_nm1[c] : fields.T[c];
+                    double dT_dx = (fields.T[mesh.cell_idx(i + 1, j)] - fields.T[mesh.cell_idx(i - 1, j)]) / (2.0 * dx);
+                    double dT_dy = (fields.T[mesh.cell_idx(i, j + 1)] - fields.T[mesh.cell_idx(i, j - 1)]) / (2.0 * dy);
+                    s_val += beta_th * ((fields.T[c] - T_prev) / dt + uc * dT_dx + vc * dT_dy);
+                }
+                s_caal[c] = r_eff * s_val;
+            }
+        }
+        MpiComm::sync_cell_scalar(mesh, s_caal);
+        if (mesh.is_boundary_left)   for (int j = 0; j <= mesh.ny_local + 1; ++j) s_caal[mesh.cell_idx(0, j)] = s_caal[mesh.cell_idx(1, j)];
+        if (mesh.is_boundary_right)  for (int j = 0; j <= mesh.ny_local + 1; ++j) s_caal[mesh.cell_idx(mesh.nx_local + 1, j)] = s_caal[mesh.cell_idx(mesh.nx_local, j)];
+        if (mesh.is_boundary_bottom) for (int i = 0; i <= mesh.nx_local + 1; ++i) s_caal[mesh.cell_idx(i, 0)] = s_caal[mesh.cell_idx(i, 1)];
+        if (mesh.is_boundary_top)    for (int i = 0; i <= mesh.nx_local + 1; ++i) s_caal[mesh.cell_idx(i, mesh.ny_local + 1)] = s_caal[mesh.cell_idx(i, mesh.ny_local)];
+    }
+
     // RHS pour u
     for (int j = 1; j <= mesh.ny_local; ++j) {
         // Boucle spatiale sur les cellules locales selon l'axe horizontal X (abscisses)
         for (int i = 1; i <= u_nx; ++i) {
             // Déclaration de variable typée
             int dof = (j - 1) * u_nx + (i - 1);
-            double alpha_time = (is_gear() && fields.has_nm1) ? 1.5 : 1.0;
             // Déclaration de variable typée
             double rho_u = fields.rho_u[mesh.u_idx(i, j)];
             // Déclaration de variable typée
@@ -754,7 +822,7 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
             double u_inertial = (enable_ssp_rk3_momentum && fields.rhou_star.size() > (size_t)mesh.u_idx(i, j))
                                ? fields.rhou_star[mesh.u_idx(i, j)]
                                : (rho_u * u_prev_step[mesh.u_idx(i, j)]);
-            if (is_gear() && fields.has_nm1) {
+            if (use_gear) {
                 u_inertial = rho_u * (2.0 * u_prev_step[mesh.u_idx(i, j)] - 0.5 * fields.u_nm1[mesh.u_idx(i, j)]);
             }
             double val = (u_inertial / dt) * dvol;
@@ -763,7 +831,7 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
             // Calcul et assignation numérique
             val += fields.F_sigma_x[mesh.u_idx(i, j)] * dvol;
 
-            if (convective_linearization == "NEWTON") {
+            if (use_conv && convective_linearization == "NEWTON") {
                 double u_n = fields.u[mesh.u_idx(i, j)];
                 double du_dx = (fields.u[mesh.u_idx(i + 1, j)] - fields.u[mesh.u_idx(i - 1, j)]) / (2.0 * dx);
                 double du_dy = (fields.u[mesh.u_idx(i, j + 1)] - fields.u[mesh.u_idx(i, j - 1)]) / (2.0 * dy);
@@ -778,6 +846,9 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
                 double grad_p = (fields.p[mesh.cell_idx(i, j)] - fields.p[mesh.cell_idx(i - 1, j)]) * dy;
                 // Calcul et assignation numérique
                 val -= grad_p;
+                if (use_caal_comp) {
+                    val += (s_caal[mesh.cell_idx(i, j)] - s_caal[mesh.cell_idx(i - 1, j)]) * dy;
+                }
             }
 
             // Contribution de contrainte tangentielle à la paroi pour u (haut / bas)
@@ -811,7 +882,6 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
         for (int i = 1; i <= mesh.nx_local; ++i) {
             // Déclaration de variable typée
             int dof = v_offset + (j - 1) * mesh.nx_local + (i - 1);
-            double alpha_time = (is_gear() && fields.has_nm1) ? 1.5 : 1.0;
             // Déclaration de variable typée
             double rho_v = fields.rho_v[mesh.v_idx(i, j)];
             // Déclaration de variable typée
@@ -873,13 +943,13 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
             double v_inertial = (enable_ssp_rk3_momentum && fields.rhov_star.size() > (size_t)mesh.v_idx(i, j))
                                ? fields.rhov_star[mesh.v_idx(i, j)]
                                : (rho_v * v_prev_step[mesh.v_idx(i, j)]);
-            if (is_gear() && fields.has_nm1) {
+            if (use_gear) {
                 v_inertial = rho_v * (2.0 * v_prev_step[mesh.v_idx(i, j)] - 0.5 * fields.v_nm1[mesh.v_idx(i, j)]);
             }
             double val = (v_inertial / dt) * dvol;
             // Calcul et assignation numérique
             val += rho_v * gy * dvol;
-            if (convective_linearization == "NEWTON") {
+            if (use_conv && convective_linearization == "NEWTON") {
                 double v_n = fields.v[mesh.v_idx(i, j)];
                 double dv_dx = (fields.v[mesh.v_idx(i + 1, j)] - fields.v[mesh.v_idx(i - 1, j)]) / (2.0 * dx);
                 double dv_dy = (fields.v[mesh.v_idx(i, j + 1)] - fields.v[mesh.v_idx(i, j - 1)]) / (2.0 * dy);
@@ -887,8 +957,8 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
                                         fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
                 val += rho_v * (u_face * dv_dx + v_n * dv_dy) * dvol;
             }
-            // Évaluation de la condition de contrôle
-            if (enable_energy) {
+            // Poussée d'Archimède Boussinesq (incompressible uniquement ; déjà incluse via rho(p,T) en compressible)
+            if (enable_energy && !compressible) {
                 // Déclaration de variable typée
                 double T_v = 0.5 * (fields.T[mesh.cell_idx(i, j)] + fields.T[mesh.cell_idx(i, j - 1)]);
                 // Calcul et assignation numérique
@@ -903,6 +973,9 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
                 double grad_p = (fields.p[mesh.cell_idx(i, j)] - fields.p[mesh.cell_idx(i, j - 1)]) * dx;
                 // Calcul et assignation numérique
                 val -= grad_p;
+                if (use_caal_comp) {
+                    val += (s_caal[mesh.cell_idx(i, j)] - s_caal[mesh.cell_idx(i, j - 1)]) * dx;
+                }
             }
 
             // Contribution de contrainte tangentielle à la paroi pour v (gauche / droite)
@@ -939,8 +1012,16 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
                 if (compressible) {
                     int c = mesh.cell_idx(i, j);
                     double chi = (fields.chi_T.size() > (size_t)c) ? fields.chi_T[c] : 0.0;
-                    // Éq. 12a RHS : (chi / dt) * p^n * dvol
+                    // Éq. 12a RHS : (chi / dt) * p^n * dvol - beta * ((T^n - T^{n-1}) / dt) * dvol
                     val_p = (chi / dt) * fields.p[c] * dvol;
+                    if (enable_energy) {
+                        double c_frac = enable_two_phase ? std::clamp(fields.C[c], 0.0, 1.0) : 1.0;
+                        double b1 = EOS::compute_beta_thermal(EOS::parse_type(fluid1.eos), fluid1, fields.p[c], fields.T[c], fields.rho[c]);
+                        double b2 = enable_two_phase ? EOS::compute_beta_thermal(EOS::parse_type(fluid2.eos), fluid2, fields.p[c], fields.T[c], fields.rho[c]) : b1;
+                        double beta_th = c_frac * b1 + (1.0 - c_frac) * b2;
+                        double T_prev = (fields.T_nm1.size() > (size_t)c) ? fields.T_nm1[c] : fields.T[c];
+                        val_p -= beta_th * ((fields.T[c] - T_prev) / dt) * dvol;
+                    }
                 }
                 // Calcul et assignation numérique
                 rhs[dof] = val_p;
@@ -971,7 +1052,7 @@ void NavierStokesSolver::compute_adaptative_r_al(FlowFields& fields, double dt) 
     const double L0 = (l0_ref > 0.0) ? l0_ref : std::min(mesh.lx, mesh.ly);
     const double t0 = (t0_ref > 0.0) ? t0_ref : dt;
     const double g_norm = std::sqrt(gx * gx + gy * gy);
-    const double alpha_time = (is_gear() && fields.has_nm1) ? 1.5 : 1.0;
+    const double alpha_time = (!enable_ssp_rk3_momentum && is_gear() && fields.has_nm1) ? 1.5 : 1.0;
     const double dvol = mesh.dx * mesh.dy;
 
     // Vitesse maximale courante ||u^n||_inf et écart de pression
@@ -1050,7 +1131,21 @@ void NavierStokesSolver::update_pressure_al(FlowFields& fields, double dt) const
             if ((is_caal() || (compressible && !is_aal_incompressible())) && dt > 1.0e-30 && fields.chi_T.size() > (size_t)c && fields.chi_T[c] > 1.0e-15) {
                 double chi_dt = fields.chi_T[c] / dt;
                 double p_n = (fields.p_old.size() > (size_t)c) ? fields.p_old[c] : fields.p[c];
-                double resid_comp = div + chi_dt * (fields.p[c] - p_n);
+                double uc = 0.5 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
+                double vc = 0.5 * (fields.v[mesh.v_idx(i, j)] + fields.v[mesh.v_idx(i, j + 1)]);
+                double dp_dx = (fields.p_old[mesh.cell_idx(i + 1, j)] - fields.p_old[mesh.cell_idx(i - 1, j)]) / (2.0 * dx);
+                double dp_dy = (fields.p_old[mesh.cell_idx(i, j + 1)] - fields.p_old[mesh.cell_idx(i, j - 1)]) / (2.0 * dy);
+                double resid_comp = div + chi_dt * (fields.p[c] - p_n) + fields.chi_T[c] * (uc * dp_dx + vc * dp_dy);
+                if (enable_energy) {
+                    double c_frac = enable_two_phase ? std::clamp(fields.C[c], 0.0, 1.0) : 1.0;
+                    double b1 = EOS::compute_beta_thermal(EOS::parse_type(fluid1.eos), fluid1, fields.p_old[c], fields.T[c], fields.rho[c]);
+                    double b2 = enable_two_phase ? EOS::compute_beta_thermal(EOS::parse_type(fluid2.eos), fluid2, fields.p_old[c], fields.T[c], fields.rho[c]) : b1;
+                    double beta_th = c_frac * b1 + (1.0 - c_frac) * b2;
+                    double T_prev = (fields.T_nm1.size() > (size_t)c) ? fields.T_nm1[c] : fields.T[c];
+                    double dT_dx = (fields.T[mesh.cell_idx(i + 1, j)] - fields.T[mesh.cell_idx(i - 1, j)]) / (2.0 * dx);
+                    double dT_dy = (fields.T[mesh.cell_idx(i, j + 1)] - fields.T[mesh.cell_idx(i, j - 1)]) / (2.0 * dy);
+                    resid_comp += beta_th * ((fields.T[c] - T_prev) / dt + uc * dT_dx + vc * dT_dy);
+                }
                 fields.p[c] -= r_eff * resid_comp;
             } else {
                 fields.p[c] -= r_eff * div;
@@ -1355,7 +1450,9 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
     const double dy = mesh.dy;
     const double dvol = dx * dy;
     const double dt_safe = (dt > 1.0e-30) ? dt : 1.0;
-    const double alpha_time = (is_gear() && fields.has_nm1) ? 1.5 : 1.0;
+    const bool use_conv = enable_convection && !(compressible && enable_ssp_rk3_momentum);
+    const double alpha_time = (!enable_ssp_rk3_momentum && is_gear() && fields.has_nm1) ? 1.5 : 1.0;
+    const double visc_elong_coeff = compressible ? (4.0 / 3.0) : 2.0;
     const bool is_al = is_augmented_lagrangian();
     const bool is_ab2 = (convective_linearization == "ADAMS_BASHFORTH" || convective_linearization == "AB2");
     const bool is_newton = is_newton_convection();
@@ -1429,8 +1526,8 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
             }
 
             // Viscosite d'elongation (cellules) et de cisaillement harmonique (noeuds)
-            double cE = 2.0 * fields.mu[mesh.cell_idx(i, j)]     * (dy / dx);
-            double cW = 2.0 * fields.mu[mesh.cell_idx(i - 1, j)] * (dy / dx);
+            double cE = visc_elong_coeff * fields.mu[mesh.cell_idx(i, j)]     * (dy / dx);
+            double cW = visc_elong_coeff * fields.mu[mesh.cell_idx(i - 1, j)] * (dy / dx);
             double cN_raw = fields.mu_node[mesh.node_idx(i, j + 1)] * (dx / dy);
             double cS_raw = fields.mu_node[mesh.node_idx(i, j)]     * (dx / dy);
 
@@ -1465,7 +1562,7 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
 
             // Enveloppe M-matrice de la convection (stabilite SSOR/GS quel que soit Pe)
             double conv_diag = 0.0, conv_W = 0.0, conv_E = 0.0, conv_S = 0.0, conv_N = 0.0;
-            if (enable_convection) {
+            if (use_conv) {
                 double F_E = 0.0, F_W = 0.0, F_N = 0.0, F_S = 0.0;
                 compute_u_conv_fluxes(mesh, fields, is_ab2, u_ref, v_ref, i, j, dx, dy, F_E, F_W, F_N, F_S);
                 conv_diag = rho_u * (std::max(F_E, 0.0) + std::max(-F_W, 0.0) +
@@ -1494,7 +1591,7 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
             }
 
             double newt = 0.0;
-            if (enable_convection && is_newton) {
+            if (use_conv && is_newton) {
                 double du_dx = (fields.u[mesh.u_idx(i + 1, j)] - fields.u[mesh.u_idx(i - 1, j)]) / (2.0 * dx);
                 newt = rho_u * std::max(0.0, du_dx) * dvol;
             }
@@ -1589,8 +1686,8 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
             }
 
             // Viscosite d'elongation (cellules) et de cisaillement harmonique (noeuds)
-            double cN = 2.0 * fields.mu[mesh.cell_idx(i, j)]     * (dx / dy);
-            double cS = 2.0 * fields.mu[mesh.cell_idx(i, j - 1)] * (dx / dy);
+            double cN = visc_elong_coeff * fields.mu[mesh.cell_idx(i, j)]     * (dx / dy);
+            double cS = visc_elong_coeff * fields.mu[mesh.cell_idx(i, j - 1)] * (dx / dy);
             double cE_raw = fields.mu_node[mesh.node_idx(i + 1, j)] * (dy / dx);
             double cW_raw = fields.mu_node[mesh.node_idx(i, j)]     * (dy / dx);
 
@@ -1612,7 +1709,7 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
             }
 
             double conv_diag = 0.0, conv_W = 0.0, conv_E = 0.0, conv_S = 0.0, conv_N = 0.0;
-            if (enable_convection) {
+            if (use_conv) {
                 double F_E = 0.0, F_W = 0.0, F_N = 0.0, F_S = 0.0;
                 compute_v_conv_fluxes(mesh, fields, is_ab2, u_ref, v_ref, i, j, dx, dy, F_E, F_W, F_N, F_S);
                 conv_diag = rho_v * (std::max(F_E, 0.0) + std::max(-F_W, 0.0) +
@@ -1641,7 +1738,7 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
             }
 
             double newt = 0.0;
-            if (enable_convection && is_newton) {
+            if (use_conv && is_newton) {
                 double dv_dy = (fields.v[mesh.v_idx(i, j + 1)] - fields.v[mesh.v_idx(i, j - 1)]) / (2.0 * dy);
                 newt = rho_v * std::max(0.0, dv_dy) * dvol;
             }
@@ -2160,17 +2257,46 @@ void NavierStokesSolver::advect_ssp_rk3_momentum(FlowFields& fields, double dt) 
     std::vector<double> u_adv2 = fields.u;
     std::vector<double> v_adv2 = fields.v;
 
-    bool has_old_v = (!fields.u_old.empty() && fields.u_old.size() == fields.u.size());
-    if (has_old_v) {
+    if (fields.has_nm1 && fields.u_nm1.size() == fields.u.size() && fields.v_nm1.size() == fields.v.size()) {
         for (size_t i = 0; i < fields.u.size(); ++i) {
-            u_adv1[i] = 2.0 * fields.u[i] - fields.u_old[i];
-            u_adv2[i] = 1.5 * fields.u[i] - 0.5 * fields.u_old[i];
+            u_adv1[i] = 2.0 * fields.u[i] - fields.u_nm1[i];
+            u_adv2[i] = 1.5 * fields.u[i] - 0.5 * fields.u_nm1[i];
         }
         for (size_t i = 0; i < fields.v.size(); ++i) {
-            v_adv1[i] = 2.0 * fields.v[i] - fields.v_old[i];
-            v_adv2[i] = 1.5 * fields.v[i] - 0.5 * fields.v_old[i];
+            v_adv1[i] = 2.0 * fields.v[i] - fields.v_nm1[i];
+            v_adv2[i] = 1.5 * fields.v[i] - 0.5 * fields.v_nm1[i];
         }
     }
+
+    auto fill_cell_ghosts = [&](std::vector<double>& arr) {
+        MpiComm::sync_cell_scalar(mesh, arr);
+        if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) arr[mesh.cell_idx(0, j)] = arr[mesh.cell_idx(1, j)];
+        if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) arr[mesh.cell_idx(nx + 1, j)] = arr[mesh.cell_idx(nx, j)];
+        if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) arr[mesh.cell_idx(i, 0)] = arr[mesh.cell_idx(i, 1)];
+        if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) arr[mesh.cell_idx(i, ny + 1)] = arr[mesh.cell_idx(i, ny)];
+    };
+
+    const bool use_cui = !enable_two_phase;
+    auto cui_face = [use_cui](double q_UU, double q_U, double q_D, double q_DD, double vel, bool has_UU, bool has_DD) {
+        if (!use_cui) {
+            return (vel >= 0.0) ? q_U : q_D;
+        }
+        double dq = q_D - q_U;
+        double psi = 0.0;
+        if (vel >= 0.0) {
+            if (has_UU && std::abs(dq) > 1.0e-14) {
+                double r = (q_U - q_UU) / dq;
+                psi = std::max(0.0, std::min({2.0 * r, (2.0 + r) / 3.0, 2.0}));
+            }
+            return q_U + 0.5 * psi * dq;
+        } else {
+            if (has_DD && std::abs(dq) > 1.0e-14) {
+                double r = (q_DD - q_D) / dq;
+                psi = std::max(0.0, std::min({2.0 * r, (2.0 + r) / 3.0, 2.0}));
+            }
+            return q_D - 0.5 * psi * dq;
+        }
+    };
 
     auto div_flux_cell = [&](const std::vector<double>& phi, const std::vector<double>& u_adv, const std::vector<double>& v_adv, std::vector<double>& div_f) {
         div_f.assign(phi.size(), 0.0);
@@ -2182,10 +2308,25 @@ void NavierStokesSolver::advect_ssp_rk3_momentum(FlowFields& fields, double dt) 
                 double v_n = v_adv[mesh.v_idx(i, j + 1)];
                 double v_s = v_adv[mesh.v_idx(i, j)];
 
-                double phi_e = (u_e >= 0.0) ? phi[c] : phi[mesh.cell_idx(i + 1, j)];
-                double phi_w = (u_w >= 0.0) ? phi[mesh.cell_idx(i - 1, j)] : phi[c];
-                double phi_n = (v_n >= 0.0) ? phi[c] : phi[mesh.cell_idx(i, j + 1)];
-                double phi_s = (v_s >= 0.0) ? phi[mesh.cell_idx(i, j - 1)] : phi[c];
+                bool has_im2 = (i - 2 >= 0);
+                bool has_ip2 = (i + 2 <= nx + 1);
+                bool has_jm2 = (j - 2 >= 0);
+                bool has_jp2 = (j + 2 <= ny + 1);
+
+                double p_c  = phi[c];
+                double p_w1 = phi[mesh.cell_idx(i - 1, j)];
+                double p_e1 = phi[mesh.cell_idx(i + 1, j)];
+                double p_s1 = phi[mesh.cell_idx(i, j - 1)];
+                double p_n1 = phi[mesh.cell_idx(i, j + 1)];
+                double p_w2 = has_im2 ? phi[mesh.cell_idx(i - 2, j)] : p_w1;
+                double p_e2 = has_ip2 ? phi[mesh.cell_idx(i + 2, j)] : p_e1;
+                double p_s2 = has_jm2 ? phi[mesh.cell_idx(i, j - 2)] : p_s1;
+                double p_n2 = has_jp2 ? phi[mesh.cell_idx(i, j + 2)] : p_n1;
+
+                double phi_e = cui_face(p_w1, p_c, p_e1, p_e2, u_e, true, has_ip2);
+                double phi_w = cui_face(p_w2, p_w1, p_c, p_e1, u_w, has_im2, true);
+                double phi_n = cui_face(p_s1, p_c, p_n1, p_n2, v_n, true, has_jp2);
+                double phi_s = cui_face(p_s2, p_s1, p_c, p_n1, v_s, has_jm2, true);
 
                 double fx_e = u_e * phi_e;
                 double fx_w = u_w * phi_w;
@@ -2200,19 +2341,31 @@ void NavierStokesSolver::advect_ssp_rk3_momentum(FlowFields& fields, double dt) 
     auto div_flux_u = [&](const std::vector<double>& rhou, const std::vector<double>& u_adv, const std::vector<double>& v_adv, std::vector<double>& div_fu) {
         div_fu.assign(rhou.size(), 0.0);
         int u_nx = nx + (mesh.is_boundary_right ? 1 : 0);
+        int i_min_w = mesh.is_boundary_left ? 1 : 0;
+        int i_max_e = mesh.is_boundary_right ? u_nx : (nx + 1);
+        int j_min_s = mesh.is_boundary_bottom ? 1 : 0;
+        int j_max_n = mesh.is_boundary_top ? ny : (ny + 1);
         for (int j = 1; j <= ny; ++j) {
             for (int i = 1; i <= u_nx; ++i) {
                 int idx = mesh.u_idx(i, j);
-                double u_c = 0.5 * (u_adv[mesh.u_idx(i, j)] + ((i < nx + 1) ? u_adv[mesh.u_idx(i + 1, j)] : u_adv[mesh.u_idx(i, j)]));
-                double u_w = 0.5 * (u_adv[mesh.u_idx(i, j)] + ((i > 1) ? u_adv[mesh.u_idx(i - 1, j)] : u_adv[mesh.u_idx(i, j)]));
+                double u_c = 0.5 * (u_adv[mesh.u_idx(i, j)] + ((i < i_max_e) ? u_adv[mesh.u_idx(i + 1, j)] : u_adv[mesh.u_idx(i, j)]));
+                double u_w = 0.5 * (u_adv[mesh.u_idx(i, j)] + ((i > i_min_w) ? u_adv[mesh.u_idx(i - 1, j)] : u_adv[mesh.u_idx(i, j)]));
 
-                double v_node_n = 0.5 * (v_adv[mesh.v_idx(std::min(nx, i), j + 1)] + v_adv[mesh.v_idx(std::max(1, i - 1), j + 1)]);
-                double v_node_s = 0.5 * (v_adv[mesh.v_idx(std::min(nx, i), j)] + v_adv[mesh.v_idx(std::max(1, i - 1), j)]);
+                double v_node_n = 0.5 * (v_adv[mesh.v_idx(std::min(nx, i), j + 1)] + v_adv[mesh.v_idx(std::max(0, i - 1), j + 1)]);
+                double v_node_s = 0.5 * (v_adv[mesh.v_idx(std::min(nx, i), j)]     + v_adv[mesh.v_idx(std::max(0, i - 1), j)]);
 
-                double val_e = (u_c >= 0.0) ? rhou[idx] : rhou[mesh.u_idx(std::min(nx + 1, i + 1), j)];
-                double val_w = (u_w >= 0.0) ? rhou[mesh.u_idx(std::max(1, i - 1), j)] : rhou[idx];
-                double val_n = (v_node_n >= 0.0) ? rhou[idx] : rhou[mesh.u_idx(i, std::min(ny, j + 1))];
-                double val_s = (v_node_s >= 0.0) ? rhou[mesh.u_idx(i, std::max(1, j - 1))] : rhou[idx];
+                double val_e = cui_face(rhou[mesh.u_idx(std::max(i_min_w, i - 1), j)], rhou[idx],
+                                        rhou[mesh.u_idx(std::min(i_max_e, i + 1), j)], rhou[mesh.u_idx(std::min(i_max_e, i + 2), j)],
+                                        u_c, (i - 1 >= i_min_w), (i + 2 <= i_max_e));
+                double val_w = cui_face(rhou[mesh.u_idx(std::max(i_min_w, i - 2), j)], rhou[mesh.u_idx(std::max(i_min_w, i - 1), j)],
+                                        rhou[idx], rhou[mesh.u_idx(std::min(i_max_e, i + 1), j)],
+                                        u_w, (i - 2 >= i_min_w), (i + 1 <= i_max_e));
+                double val_n = cui_face(rhou[mesh.u_idx(i, std::max(j_min_s, j - 1))], rhou[idx],
+                                        rhou[mesh.u_idx(i, std::min(j_max_n, j + 1))], rhou[mesh.u_idx(i, std::min(j_max_n, j + 2))],
+                                        v_node_n, (j - 1 >= j_min_s), (j + 2 <= j_max_n));
+                double val_s = cui_face(rhou[mesh.u_idx(i, std::max(j_min_s, j - 2))], rhou[mesh.u_idx(i, std::max(j_min_s, j - 1))],
+                                        rhou[idx], rhou[mesh.u_idx(i, std::min(j_max_n, j + 1))],
+                                        v_node_s, (j - 2 >= j_min_s), (j + 1 <= j_max_n));
 
                 div_fu[idx] = (u_c * val_e - u_w * val_w) / dx + (v_node_n * val_n - v_node_s * val_s) / dy;
             }
@@ -2222,19 +2375,31 @@ void NavierStokesSolver::advect_ssp_rk3_momentum(FlowFields& fields, double dt) 
     auto div_flux_v = [&](const std::vector<double>& rhov, const std::vector<double>& u_adv, const std::vector<double>& v_adv, std::vector<double>& div_fv) {
         div_fv.assign(rhov.size(), 0.0);
         int v_ny = ny + (mesh.is_boundary_top ? 1 : 0);
+        int i_min_w = mesh.is_boundary_left ? 1 : 0;
+        int i_max_e = mesh.is_boundary_right ? nx : (nx + 1);
+        int j_min_s = mesh.is_boundary_bottom ? 1 : 0;
+        int j_max_n = mesh.is_boundary_top ? v_ny : (ny + 1);
         for (int j = 1; j <= v_ny; ++j) {
             for (int i = 1; i <= nx; ++i) {
                 int idx = mesh.v_idx(i, j);
-                double v_c = 0.5 * (v_adv[mesh.v_idx(i, j)] + ((j < ny + 1) ? v_adv[mesh.v_idx(i, j + 1)] : v_adv[mesh.v_idx(i, j)]));
-                double v_s = 0.5 * (v_adv[mesh.v_idx(i, j)] + ((j > 1) ? v_adv[mesh.v_idx(i, j - 1)] : v_adv[mesh.v_idx(i, j)]));
+                double v_c = 0.5 * (v_adv[mesh.v_idx(i, j)] + ((j < j_max_n) ? v_adv[mesh.v_idx(i, j + 1)] : v_adv[mesh.v_idx(i, j)]));
+                double v_s = 0.5 * (v_adv[mesh.v_idx(i, j)] + ((j > j_min_s) ? v_adv[mesh.v_idx(i, j - 1)] : v_adv[mesh.v_idx(i, j)]));
 
-                double u_node_e = 0.5 * (u_adv[mesh.u_idx(i + 1, std::min(ny, j))] + u_adv[mesh.u_idx(i + 1, std::max(1, j - 1))]);
-                double u_node_w = 0.5 * (u_adv[mesh.u_idx(i, std::min(ny, j))] + u_adv[mesh.u_idx(i, std::max(1, j - 1))]);
+                double u_node_e = 0.5 * (u_adv[mesh.u_idx(i + 1, std::min(ny, j))] + u_adv[mesh.u_idx(i + 1, std::max(0, j - 1))]);
+                double u_node_w = 0.5 * (u_adv[mesh.u_idx(i,     std::min(ny, j))] + u_adv[mesh.u_idx(i,     std::max(0, j - 1))]);
 
-                double val_e = (u_node_e >= 0.0) ? rhov[idx] : rhov[mesh.v_idx(i + 1, j)];
-                double val_w = (u_node_w >= 0.0) ? rhov[mesh.v_idx(i - 1, j)] : rhov[idx];
-                double val_n = (v_c >= 0.0) ? rhov[idx] : rhov[mesh.v_idx(i, j + 1)];
-                double val_s = (v_s >= 0.0) ? rhov[mesh.v_idx(i, j - 1)] : rhov[idx];
+                double val_e = cui_face(rhov[mesh.v_idx(std::max(i_min_w, i - 1), j)], rhov[idx],
+                                        rhov[mesh.v_idx(std::min(i_max_e, i + 1), j)], rhov[mesh.v_idx(std::min(i_max_e, i + 2), j)],
+                                        u_node_e, (i - 1 >= i_min_w), (i + 2 <= i_max_e));
+                double val_w = cui_face(rhov[mesh.v_idx(std::max(i_min_w, i - 2), j)], rhov[mesh.v_idx(std::max(i_min_w, i - 1), j)],
+                                        rhov[idx], rhov[mesh.v_idx(std::min(i_max_e, i + 1), j)],
+                                        u_node_w, (i - 2 >= i_min_w), (i + 1 <= i_max_e));
+                double val_n = cui_face(rhov[mesh.v_idx(i, std::max(j_min_s, j - 1))], rhov[idx],
+                                        rhov[mesh.v_idx(i, std::min(j_max_n, j + 1))], rhov[mesh.v_idx(i, std::min(j_max_n, j + 2))],
+                                        v_c, (j - 1 >= j_min_s), (j + 2 <= j_max_n));
+                double val_s = cui_face(rhov[mesh.v_idx(i, std::max(j_min_s, j - 2))], rhov[mesh.v_idx(i, std::max(j_min_s, j - 1))],
+                                        rhov[idx], rhov[mesh.v_idx(i, std::min(j_max_n, j + 1))],
+                                        v_s, (j - 2 >= j_min_s), (j + 1 <= j_max_n));
 
                 div_fv[idx] = (u_node_e * val_e - u_node_w * val_w) / dx + (v_c * val_n - v_s * val_s) / dy;
             }
@@ -2242,40 +2407,49 @@ void NavierStokesSolver::advect_ssp_rk3_momentum(FlowFields& fields, double dt) 
     };
 
     std::vector<double> rho_n = fields.rho;
+    std::vector<double> rhou_n(fields.u.size(), 0.0);
+    for (size_t k = 0; k < fields.u.size(); ++k) {
+        rhou_n[k] = fields.rho_u[k] * fields.u[k];
+    }
+    std::vector<double> rhov_n(fields.v.size(), 0.0);
+    for (size_t k = 0; k < fields.v.size(); ++k) {
+        rhov_n[k] = fields.rho_v[k] * fields.v[k];
+    }
+
     std::vector<double> div_rho;
     div_flux_cell(rho_n, fields.u, fields.v, div_rho);
     std::vector<double> rho_1(rho_n.size(), 0.0);
     for (size_t c = 0; c < rho_n.size(); ++c) {
         rho_1[c] = rho_n[c] - dt * div_rho[c];
     }
+    fill_cell_ghosts(rho_1);
     div_flux_cell(rho_1, u_adv1, v_adv1, div_rho);
     std::vector<double> rho_2(rho_n.size(), 0.0);
     for (size_t c = 0; c < rho_n.size(); ++c) {
         rho_2[c] = 0.75 * rho_n[c] + 0.25 * rho_1[c] - 0.25 * dt * div_rho[c];
     }
+    fill_cell_ghosts(rho_2);
     div_flux_cell(rho_2, u_adv2, v_adv2, div_rho);
     std::vector<double> rho_star(rho_n.size(), 0.0);
     for (size_t c = 0; c < rho_n.size(); ++c) {
         rho_star[c] = (1.0 / 3.0) * rho_n[c] + (2.0 / 3.0) * rho_2[c] - (2.0 / 3.0) * dt * div_rho[c];
     }
     fields.rho = rho_star;
-    MpiComm::sync_cell_scalar(mesh, fields.rho);
+    fill_cell_ghosts(fields.rho);
 
-    for (int j = 1; j <= ny; ++j) {
+    for (int j = 0; j <= ny + 1; ++j) {
         for (int i = 1; i <= nx + 1; ++i) {
             fields.rho_u[mesh.u_idx(i, j)] = 0.5 * (fields.rho[mesh.cell_idx(i - 1, j)] + fields.rho[mesh.cell_idx(i, j)]);
         }
     }
     for (int j = 1; j <= ny + 1; ++j) {
-        for (int i = 1; i <= nx; ++i) {
+        for (int i = 0; i <= nx + 1; ++i) {
             fields.rho_v[mesh.v_idx(i, j)] = 0.5 * (fields.rho[mesh.cell_idx(i, j - 1)] + fields.rho[mesh.cell_idx(i, j)]);
         }
     }
+    MpiComm::sync_u(mesh, fields.rho_u);
+    MpiComm::sync_v(mesh, fields.rho_v);
 
-    std::vector<double> rhou_n(fields.u.size(), 0.0);
-    for (size_t k = 0; k < fields.u.size(); ++k) {
-        rhou_n[k] = fields.rho_u[k] * fields.u[k];
-    }
     std::vector<double> div_u_k;
     div_flux_u(rhou_n, fields.u, fields.v, div_u_k);
     std::vector<double> rhou_1(rhou_n.size(), 0.0);
@@ -2296,10 +2470,6 @@ void NavierStokesSolver::advect_ssp_rk3_momentum(FlowFields& fields, double dt) 
     }
     MpiComm::sync_u(mesh, fields.rhou_star);
 
-    std::vector<double> rhov_n(fields.v.size(), 0.0);
-    for (size_t k = 0; k < fields.v.size(); ++k) {
-        rhov_n[k] = fields.rho_v[k] * fields.v[k];
-    }
     std::vector<double> div_v_k;
     div_flux_v(rhov_n, fields.u, fields.v, div_v_k);
     std::vector<double> rhov_1(rhov_n.size(), 0.0);
@@ -2321,26 +2491,30 @@ void NavierStokesSolver::advect_ssp_rk3_momentum(FlowFields& fields, double dt) 
     MpiComm::sync_v(mesh, fields.rhov_star);
 
     if (compressible) {
-        std::vector<double> rhoe_n(fields.rho.size(), 0.0);
-        for (size_t c = 0; c < fields.rho.size(); ++c) {
-            rhoe_n[c] = fields.rho[c] * fields.energy[c];
+        std::vector<double> rhoe_n(rho_n.size(), 0.0);
+        for (size_t c = 0; c < rho_n.size(); ++c) {
+            rhoe_n[c] = rho_n[c] * fields.energy[c];
         }
+        fill_cell_ghosts(rhoe_n);
         std::vector<double> div_e;
         div_flux_cell(rhoe_n, fields.u, fields.v, div_e);
         std::vector<double> rhoe_1(rhoe_n.size(), 0.0);
         for (size_t c = 0; c < rhoe_n.size(); ++c) {
             rhoe_1[c] = rhoe_n[c] - dt * div_e[c];
         }
+        fill_cell_ghosts(rhoe_1);
         div_flux_cell(rhoe_1, u_adv1, v_adv1, div_e);
         std::vector<double> rhoe_2(rhoe_n.size(), 0.0);
         for (size_t c = 0; c < rhoe_n.size(); ++c) {
             rhoe_2[c] = 0.75 * rhoe_n[c] + 0.25 * rhoe_1[c] - 0.25 * dt * div_e[c];
         }
+        fill_cell_ghosts(rhoe_2);
         div_flux_cell(rhoe_2, u_adv2, v_adv2, div_e);
         fields.rhoe_star.resize(rhoe_n.size(), 0.0);
         for (size_t c = 0; c < rhoe_n.size(); ++c) {
             fields.rhoe_star[c] = (1.0 / 3.0) * rhoe_n[c] + (2.0 / 3.0) * rhoe_2[c] - (2.0 / 3.0) * dt * div_e[c];
         }
+        fill_cell_ghosts(fields.rhoe_star);
     }
 }
 
@@ -2351,6 +2525,47 @@ void NavierStokesSolver::solve_total_energy(FlowFields& fields, double dt) const
     int ny = mesh.ny_local;
     double dx = mesh.dx;
     double dy = mesh.dy;
+
+    // Précalcul du tenseur des contraintes visqueuses (tau_xx, tau_yy aux cellules; tau_xy aux noeuds)
+    std::vector<double> tau_xx(mesh.nx_ghost * mesh.ny_ghost, 0.0);
+    std::vector<double> tau_yy(mesh.nx_ghost * mesh.ny_ghost, 0.0);
+    std::vector<double> tau_xy((mesh.nx_ghost + 1) * (mesh.ny_ghost + 1), 0.0);
+
+    for (int j = 1; j <= ny; ++j) {
+        for (int i = 1; i <= nx; ++i) {
+            int c = mesh.cell_idx(i, j);
+            double du_dx = (fields.u[mesh.u_idx(i + 1, j)] - fields.u[mesh.u_idx(i, j)]) / dx;
+            double dv_dy = (fields.v[mesh.v_idx(i, j + 1)] - fields.v[mesh.v_idx(i, j)]) / dy;
+            double div_c = du_dx + dv_dy;
+            tau_xx[c] = fields.mu[c] * (2.0 * du_dx - (2.0 / 3.0) * div_c);
+            tau_yy[c] = fields.mu[c] * (2.0 * dv_dy - (2.0 / 3.0) * div_c);
+        }
+    }
+    MpiComm::sync_cell_scalar(mesh, tau_xx);
+    MpiComm::sync_cell_scalar(mesh, tau_yy);
+    if (mesh.is_boundary_left) {
+        for (int j = 0; j <= ny + 1; ++j) { tau_xx[mesh.cell_idx(0, j)] = tau_xx[mesh.cell_idx(1, j)]; tau_yy[mesh.cell_idx(0, j)] = tau_yy[mesh.cell_idx(1, j)]; }
+    }
+    if (mesh.is_boundary_right) {
+        for (int j = 0; j <= ny + 1; ++j) { tau_xx[mesh.cell_idx(nx + 1, j)] = tau_xx[mesh.cell_idx(nx, j)]; tau_yy[mesh.cell_idx(nx + 1, j)] = tau_yy[mesh.cell_idx(nx, j)]; }
+    }
+    if (mesh.is_boundary_bottom) {
+        for (int i = 0; i <= nx + 1; ++i) { tau_xx[mesh.cell_idx(i, 0)] = tau_xx[mesh.cell_idx(i, 1)]; tau_yy[mesh.cell_idx(i, 0)] = tau_yy[mesh.cell_idx(i, 1)]; }
+    }
+    if (mesh.is_boundary_top) {
+        for (int i = 0; i <= nx + 1; ++i) { tau_xx[mesh.cell_idx(i, ny + 1)] = tau_xx[mesh.cell_idx(i, ny)]; tau_yy[mesh.cell_idx(i, ny + 1)] = tau_yy[mesh.cell_idx(i, ny)]; }
+    }
+
+    for (int j = 1; j <= ny + 1; ++j) {
+        for (int i = 1; i <= nx + 1; ++i) {
+            double du_dy = (fields.u[mesh.u_idx(i, j)] - fields.u[mesh.u_idx(i, j - 1)]) / dy;
+            double dv_dx = (fields.v[mesh.v_idx(i, j)] - fields.v[mesh.v_idx(i - 1, j)]) / dx;
+            tau_xy[mesh.node_idx(i, j)] = fields.mu_node[mesh.node_idx(i, j)] * (du_dy + dv_dx);
+        }
+    }
+
+    EOS::Type eos1 = EOS::parse_type(fluid1.eos);
+    EOS::Type eos2 = EOS::parse_type(fluid2.eos);
 
     for (int j = 1; j <= ny; ++j) {
         for (int i = 1; i <= nx; ++i) {
@@ -2368,14 +2583,46 @@ void NavierStokesSolver::solve_total_energy(FlowFields& fields, double dt) const
 
             double div_vp = (u_e * p_e - u_w * p_w) / dx + (v_n * p_n - v_s * p_s) / dy;
 
+            double v_e = 0.25 * (fields.v[mesh.v_idx(i, j)] + fields.v[mesh.v_idx(i + 1, j)] +
+                                 fields.v[mesh.v_idx(i, j + 1)] + fields.v[mesh.v_idx(i + 1, j + 1)]);
+            double v_w = 0.25 * (fields.v[mesh.v_idx(i - 1, j)] + fields.v[mesh.v_idx(i, j)] +
+                                 fields.v[mesh.v_idx(i - 1, j + 1)] + fields.v[mesh.v_idx(i, j + 1)]);
+            double u_n = 0.25 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)] +
+                                 fields.u[mesh.u_idx(i, j + 1)] + fields.u[mesh.u_idx(i + 1, j + 1)]);
+            double u_s = 0.25 * (fields.u[mesh.u_idx(i, j - 1)] + fields.u[mesh.u_idx(i + 1, j - 1)] +
+                                 fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
+
+            double txx_e = 0.5 * (tau_xx[c] + tau_xx[mesh.cell_idx(i + 1, j)]);
+            double txx_w = 0.5 * (tau_xx[mesh.cell_idx(i - 1, j)] + tau_xx[c]);
+            double txy_e = 0.5 * (tau_xy[mesh.node_idx(i + 1, j)] + tau_xy[mesh.node_idx(i + 1, j + 1)]);
+            double txy_w = 0.5 * (tau_xy[mesh.node_idx(i, j)] + tau_xy[mesh.node_idx(i, j + 1)]);
+            double tyy_n = 0.5 * (tau_yy[c] + tau_yy[mesh.cell_idx(i, j + 1)]);
+            double tyy_s = 0.5 * (tau_yy[mesh.cell_idx(i, j - 1)] + tau_yy[c]);
+            double txy_n = 0.5 * (tau_xy[mesh.node_idx(i, j + 1)] + tau_xy[mesh.node_idx(i + 1, j + 1)]);
+            double txy_s = 0.5 * (tau_xy[mesh.node_idx(i, j)] + tau_xy[mesh.node_idx(i + 1, j)]);
+
+            double tv_e = u_e * txx_e + v_e * txy_e;
+            double tv_w = u_w * txx_w + v_w * txy_w;
+            double tv_n = u_n * txy_n + v_n * tyy_n;
+            double tv_s = u_s * txy_s + v_s * tyy_s;
+            double visc_work = (tv_e - tv_w) / dx + (tv_n - tv_s) / dy;
+
             double uc = 0.5 * (u_e + u_w);
             double vc = 0.5 * (v_n + v_s);
             double v_sq = uc * uc + vc * vc;
 
             double grav_work = fields.rho[c] * (gx * uc + gy * vc);
+            double cap_work = 0.0;
+            if (enable_two_phase) {
+                double fx_c = 0.5 * (fields.F_sigma_x[mesh.u_idx(i, j)] + fields.F_sigma_x[mesh.u_idx(i + 1, j)]);
+                double fy_c = 0.5 * (fields.F_sigma_y[mesh.v_idx(i, j)] + fields.F_sigma_y[mesh.v_idx(i, j + 1)]);
+                cap_work = fx_c * uc + fy_c * vc;
+            }
 
-            double rhoe_star_val = (fields.rhoe_star.size() > (size_t)c) ? fields.rhoe_star[c] : (fields.rho[c] * fields.energy[c]);
-            double rhoe_new = rhoe_star_val + dt * (-div_vp + grav_work);
+            double rhoe_star_val = (enable_ssp_rk3_momentum && fields.rhoe_star.size() > (size_t)c)
+                                       ? fields.rhoe_star[c]
+                                       : (fields.rho[c] * fields.energy[c]);
+            double rhoe_new = rhoe_star_val + dt * (-div_vp + visc_work + grav_work + cap_work);
 
             double rho_new = std::max(1.0e-6, fields.rho[c]);
             double e_new = rhoe_new / rho_new;
@@ -2383,11 +2630,32 @@ void NavierStokesSolver::solve_total_energy(FlowFields& fields, double dt) const
             fields.rho_e[c] = rhoe_new;
             fields.energy[c] = e_new;
 
-            fields.T[c] = EOS::compute_temperature(EOS::parse_type(fluid1.eos), fluid1, e_new, v_sq);
+            if (!enable_two_phase) {
+                fields.T[c] = EOS::compute_temperature(eos1, fluid1, e_new, v_sq, rho_new);
+            } else {
+                double c_frac = std::clamp(fields.C[c], 0.0, 1.0);
+                auto phase_cv = [](const FluidProperties& fl) {
+                    double gam = (fl.gamma > 1.0) ? fl.gamma : 1.4;
+                    return (fl.cv > 0.0) ? fl.cv : ((fl.r_gas > 0.0) ? fl.r_gas / (gam - 1.0) : 717.5);
+                };
+                if ((eos1 == EOS::Type::INCOMPRESSIBLE || eos1 == EOS::Type::LINEAR) &&
+                    (eos2 == EOS::Type::INCOMPRESSIBLE || eos2 == EOS::Type::LINEAR)) {
+                    fields.T[c] = 300.0;
+                } else {
+                    double cv_eff = c_frac * phase_cv(fluid1) + (1.0 - c_frac) * phase_cv(fluid2);
+                    double q_eff = c_frac * fluid1.q_nasg + (1.0 - c_frac) * fluid2.q_nasg;
+                    double pinf_eff = c_frac * fluid1.p_inf + (1.0 - c_frac) * fluid2.p_inf;
+                    double b_eff = c_frac * fluid1.b_nasg + (1.0 - c_frac) * fluid2.b_nasg;
+                    double covol = std::max(0.0, 1.0 / rho_new - b_eff);
+                    fields.T[c] = std::max(1.0, (e_new - 0.5 * v_sq - q_eff - pinf_eff * covol) / std::max(1.0e-12, cv_eff));
+                }
+            }
         }
     }
+    MpiComm::sync_cell_scalar(mesh, fields.rho_e);
     MpiComm::sync_cell_scalar(mesh, fields.energy);
     MpiComm::sync_cell_scalar(mesh, fields.T);
+    MpiComm::apply_thermal_boundary_conditions(mesh, bc, fields);
 }
 
 } // namespace covof

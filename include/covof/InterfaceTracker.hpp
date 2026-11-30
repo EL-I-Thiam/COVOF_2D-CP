@@ -66,6 +66,7 @@ public:
         // Options VOF
         vof_cfg = cfg.vof;
         compressible = cfg.compressible;
+        enable_ssp_rk3_momentum = cfg.enable_ssp_rk3_momentum;
         enable_diffusion_smoothing = cfg.enable_diffusion_smoothing;
         diffusion_smoothing_steps = cfg.diffusion_smoothing_steps;
         enable_svof_smoothing = cfg.enable_svof_smoothing;
@@ -73,6 +74,7 @@ public:
     }
 
     bool compressible = false;
+    bool enable_ssp_rk3_momentum = false;
     bool enable_diffusion_smoothing = false;
     int diffusion_smoothing_steps = 3;
     bool enable_svof_smoothing = false;
@@ -116,7 +118,7 @@ public:
     /**
      * @brief Met à jour les propriétés physiques effectives (rho, mu) aux centres, faces et nœuds
      */
-    void update_physical_properties(const Mesh2D& mesh, FlowFields& fields);
+    void update_physical_properties(const Mesh2D& mesh, FlowFields& fields, bool skip_rho_update = false);
 
     /**
      * @brief Calcule la normale, la courbure kappa et la force capillaire CSF équilibrée

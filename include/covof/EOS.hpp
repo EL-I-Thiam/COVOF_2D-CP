@@ -43,7 +43,7 @@ public:
             case Type::NASG: {
                 double p_total = std::max(1.0, p + props.p_inf);
                 double rho_pos = std::max(1.0e-3, rho);
-                return (1.0 - rho_pos * props.b_nasg) / (rho_pos * p_total);
+                return std::max(0.0, 1.0 - rho_pos * props.b_nasg) / p_total;
             }
             default:
                 return 0.0;
@@ -68,10 +68,11 @@ public:
                 double p_inf = props.p_inf;
                 double b = props.b_nasg;
                 double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
-                double cv = (props.cv > 0.0) ? props.cv : 717.5;
-                double r_eff = (gamma - 1.0) * cv;
+                double r_eff = (props.cv > 0.0)
+                                   ? ((gamma - 1.0) * props.cv)
+                                   : ((props.r_gas > 0.0) ? props.r_gas : (gamma - 1.0) * 717.5);
                 double T_pos = std::max(1.0, T);
-                double p_num = p + gamma * p_inf;
+                double p_num = p + p_inf;
                 double denom = r_eff * T_pos + b * p_num;
                 if (denom > 1.0e-30 && p_num > 0.0) {
                     return p_num / denom;
@@ -84,16 +85,43 @@ public:
     }
 
     /**
+     * @brief Calcule le coefficient de dilatation thermique EOS beta_EOS = (1/rho)*(drho/dT)_p [1/K]
+     */
+    static double compute_beta_thermal(Type type, const FluidProperties& props, double p, double T, double rho) {
+        switch (type) {
+            case Type::IDEAL_GAS: {
+                double T_pos = std::max(1.0, T);
+                return -1.0 / T_pos;
+            }
+            case Type::NASG: {
+                double p_total = std::max(1.0, p + props.p_inf);
+                double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
+                double cv = (props.cv > 0.0) ? props.cv : ((props.r_gas > 0.0) ? props.r_gas / (gamma - 1.0) : 717.5);
+                double rho_pos = std::max(1.0e-3, rho);
+                return -rho_pos * (gamma - 1.0) * cv / p_total;
+            }
+            default:
+                return 0.0;
+        }
+    }
+
+    /**
      * @brief Calcule la température à partir de l'énergie totale e et de la vitesse v [K]
      * Éq. 11 de l'article : T = (gamma - 1)/r * (e - ||v||^2 / 2)
      */
-    static double compute_temperature(Type type, const FluidProperties& props, double e, double v_sq) {
+    static double compute_temperature(Type type, const FluidProperties& props, double e, double v_sq, double rho = 0.0) {
         if (type == Type::INCOMPRESSIBLE || type == Type::LINEAR) {
             return 300.0; // Isotherme par défaut
         }
-        double u = std::max(1.0, e - 0.5 * v_sq);
+        double e_int = e - 0.5 * v_sq;
         double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
-        double r = (props.r_gas > 0.0) ? props.r_gas : 287.05;
+        if (type == Type::NASG) {
+            double cv = (props.cv > 0.0) ? props.cv : ((props.r_gas > 0.0) ? props.r_gas / (gamma - 1.0) : 717.5);
+            double covol = (rho > 1.0e-6) ? std::max(0.0, 1.0 / rho - props.b_nasg) : 0.0;
+            return std::max(1.0, (e_int - props.q_nasg - props.p_inf * covol) / cv);
+        }
+        double u = std::max(1.0, e_int);
+        double r = (props.r_gas > 0.0) ? props.r_gas : ((props.cv > 0.0) ? (gamma - 1.0) * props.cv : 287.05);
         return (gamma - 1.0) / r * u;
     }
 
@@ -112,6 +140,13 @@ public:
                 double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
                 double r = (props.r_gas > 0.0) ? props.r_gas : 287.05;
                 return std::sqrt(gamma * r * std::max(1.0, T));
+            }
+            case Type::NASG: {
+                double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
+                double rho_pos = std::max(1.0e-3, rho);
+                double p_total = std::max(1.0, p + props.p_inf);
+                double denom = std::max(1.0e-12, rho_pos * std::max(1.0e-6, 1.0 - props.b_nasg * rho_pos));
+                return std::sqrt(gamma * p_total / denom);
             }
             default:
                 return 1500.0;

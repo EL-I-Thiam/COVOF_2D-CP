@@ -196,6 +196,7 @@ bool Config::load_from_json(const std::string& filepath) {
 
     // 2. Modèle physique
     std::string model_block = extract_value(json, "physics");
+    bool has_ssp_rk3_momentum = false;
     // Évaluation de la condition de contrôle
     if (!model_block.empty()) {
         // Calcul et assignation numérique
@@ -216,6 +217,7 @@ bool Config::load_from_json(const std::string& filepath) {
         if (flow_regime == "COMPRESSIBLE" || flow_regime == "ALL_MACH") {
             compressible = true;
         }
+        has_ssp_rk3_momentum = !extract_value(model_block, "enable_ssp_rk3_momentum").empty();
         enable_ssp_rk3_momentum = get_bool(model_block, "enable_ssp_rk3_momentum", compressible ? true : enable_ssp_rk3_momentum);
         enable_diffusion_smoothing = get_bool(model_block, "enable_diffusion_smoothing", enable_diffusion_smoothing);
         diffusion_smoothing_steps = get_int(model_block, "diffusion_smoothing_steps", diffusion_smoothing_steps);
@@ -421,6 +423,9 @@ bool Config::load_from_json(const std::string& filepath) {
             solver.type = "C-AAL";
             solver.adaptative_al = true;
             compressible = true;
+            if (!has_ssp_rk3_momentum) {
+                enable_ssp_rk3_momentum = true;
+            }
         } else if (solver.type == "ADAPTATIVE_AUGMENTED_LAGRANGIAN" ||
                    solver.type == "ADAPTIVE_AUGMENTED_LAGRANGIAN" ||
                    solver.type == "AAL") {

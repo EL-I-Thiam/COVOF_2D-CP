@@ -51,7 +51,8 @@ public:
     // Champs pour formulation compressible / All-Mach (Fluids 2024)
     std::vector<double> chi_T;     ///< Compressibilité isotherme locale au centre des cellules [1/Pa]
     std::vector<double> p_old;     ///< Pression au pas précédent p^n pour terme temporel / convectif
-    std::vector<double> T_old;     ///< Température au pas précédent
+    std::vector<double> T_old;     ///< Température au pas précédent T^n
+    std::vector<double> T_nm1;     ///< Température au pas n-1 pour dérivée temporelle dT/dt
     std::vector<double> u_old;     ///< Vitesse axiale au pas précédent pour extrapolation
     std::vector<double> v_old;     ///< Vitesse transversale au pas précédent pour extrapolation
     std::vector<double> u_nm1;     ///< Vitesse axiale au pas n-1 (Gear / BDF2 / Adams-Bashforth)
@@ -117,6 +118,7 @@ public:
         chi_T.assign(n_cells, 0.0);
         p_old.assign(n_cells, 0.0);
         T_old.assign(n_cells, 300.0);
+        T_nm1.assign(n_cells, 300.0);
         u_old.assign(n_u, 0.0);
         v_old.assign(n_v, 0.0);
         u_nm1.assign(n_u, 0.0);

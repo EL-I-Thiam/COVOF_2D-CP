@@ -278,7 +278,7 @@ void InterfaceTracker::set_initial_condition(const Mesh2D& mesh, const InitialCo
     if (enable_diffusion_smoothing) {
         smooth_diffusion(mesh, fields);
     }
-    update_physical_properties(mesh, fields);
+    update_physical_properties(mesh, fields, false);
     if (vof_cfg.use_markers) {
         markers.init_from_vof(mesh, vof_cfg, ic, bc, fields);
     }
@@ -379,17 +379,70 @@ void InterfaceTracker::smooth_svof_helmholtz(const Mesh2D& mesh, FlowFields& fie
     MpiComm::sync_cell_scalar(mesh, fields.C_s);
 }
 
-void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields& fields) {
+void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields& fields, bool skip_rho_update) {
     // Déclaration de variable typée
     int nx = mesh.nx_local;
     // Déclaration de variable typée
     int ny = mesh.ny_local;
 
-    // Pour un écoulement monophasique, propriétés uniformes exactes
+    // Pour un écoulement monophasique, propriétés uniformes (ou EOS si compressible)
     if (!enable_two_phase) {
-        std::fill(fields.rho.begin(), fields.rho.end(), fluid1.rho);
-        std::fill(fields.rho_u.begin(), fields.rho_u.end(), fluid1.rho);
-        std::fill(fields.rho_v.begin(), fields.rho_v.end(), fluid1.rho);
+        if (!compressible) {
+            std::fill(fields.rho.begin(), fields.rho.end(), fluid1.rho);
+            std::fill(fields.rho_u.begin(), fields.rho_u.end(), fluid1.rho);
+            std::fill(fields.rho_v.begin(), fields.rho_v.end(), fluid1.rho);
+        } else {
+            EOS::Type eos1 = EOS::parse_type(fluid1.eos);
+            for (int j = 0; j <= ny + 1; ++j) {
+                for (int i = 0; i <= nx + 1; ++i) {
+                    int idx = mesh.cell_idx(i, j);
+                    double p_val = (fields.p.size() > (size_t)idx) ? fields.p[idx] : 1.01325e5;
+                    double T_val = (fields.T.size() > (size_t)idx) ? fields.T[idx] : 300.0;
+                    if (!skip_rho_update) {
+                        fields.rho[idx] = EOS::compute_density(eos1, fluid1, p_val, T_val);
+                    }
+                    if (fields.chi_T.size() > (size_t)idx) {
+                        fields.chi_T[idx] = EOS::compute_chi_T(eos1, fluid1, p_val, T_val, fields.rho[idx]);
+                    }
+                }
+            }
+            MpiComm::sync_cell_scalar(mesh, fields.rho);
+            if (!fields.chi_T.empty()) MpiComm::sync_cell_scalar(mesh, fields.chi_T);
+            if (mesh.is_boundary_left) {
+                for (int j = 0; j <= ny + 1; ++j) {
+                    fields.rho[mesh.cell_idx(0, j)] = fields.rho[mesh.cell_idx(1, j)];
+                    if (!fields.chi_T.empty()) fields.chi_T[mesh.cell_idx(0, j)] = fields.chi_T[mesh.cell_idx(1, j)];
+                }
+            }
+            if (mesh.is_boundary_right) {
+                for (int j = 0; j <= ny + 1; ++j) {
+                    fields.rho[mesh.cell_idx(nx + 1, j)] = fields.rho[mesh.cell_idx(nx, j)];
+                    if (!fields.chi_T.empty()) fields.chi_T[mesh.cell_idx(nx + 1, j)] = fields.chi_T[mesh.cell_idx(nx, j)];
+                }
+            }
+            if (mesh.is_boundary_bottom) {
+                for (int i = 0; i <= nx + 1; ++i) {
+                    fields.rho[mesh.cell_idx(i, 0)] = fields.rho[mesh.cell_idx(i, 1)];
+                    if (!fields.chi_T.empty()) fields.chi_T[mesh.cell_idx(i, 0)] = fields.chi_T[mesh.cell_idx(i, 1)];
+                }
+            }
+            if (mesh.is_boundary_top) {
+                for (int i = 0; i <= nx + 1; ++i) {
+                    fields.rho[mesh.cell_idx(i, ny + 1)] = fields.rho[mesh.cell_idx(i, ny)];
+                    if (!fields.chi_T.empty()) fields.chi_T[mesh.cell_idx(i, ny + 1)] = fields.chi_T[mesh.cell_idx(i, ny)];
+                }
+            }
+            for (int j = 1; j <= ny; ++j) {
+                for (int i = 1; i <= nx + 1; ++i) {
+                    fields.rho_u[mesh.u_idx(i, j)] = 0.5 * (fields.rho[mesh.cell_idx(i - 1, j)] + fields.rho[mesh.cell_idx(i, j)]);
+                }
+            }
+            for (int j = 1; j <= ny + 1; ++j) {
+                for (int i = 1; i <= nx; ++i) {
+                    fields.rho_v[mesh.v_idx(i, j)] = 0.5 * (fields.rho[mesh.cell_idx(i, j - 1)] + fields.rho[mesh.cell_idx(i, j)]);
+                }
+            }
+        }
         // Évaluation de la condition de contrôle
         if (viscosity_model == "EXPONENTIAL") {
             // Loi de viscosité exponentielle : mu(z) = mu0 * exp(a * (z/e)^2) avec z = y - e
@@ -490,24 +543,24 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
                 double T_val = (fields.T.size() > (size_t)idx) ? fields.T[idx] : 300.0;
                 double rho1 = EOS::compute_density(EOS::parse_type(fluid1.eos), fluid1, p_val, T_val);
                 double rho2 = EOS::compute_density(EOS::parse_type(fluid2.eos), fluid2, p_val, T_val);
-                fields.rho[idx] = c * rho1 + (1.0 - c) * rho2;
-            }
-            fields.mu[idx]  = c * fluid1.mu  + (1.0 - c) * fluid2.mu;
-
-            if (compressible) {
-                double p_val = (fields.p.size() > (size_t)idx) ? fields.p[idx] : 1.01325e5;
-                double T_val = (fields.T.size() > (size_t)idx) ? fields.T[idx] : 300.0;
-                double chi1 = EOS::compute_chi_T(EOS::parse_type(fluid1.eos), fluid1, p_val, T_val, fluid1.rho);
-                double chi2 = EOS::compute_chi_T(EOS::parse_type(fluid2.eos), fluid2, p_val, T_val, fields.rho[idx]);
+                if (!skip_rho_update) {
+                    fields.rho[idx] = c * rho1 + (1.0 - c) * rho2;
+                }
+                double chi1 = EOS::compute_chi_T(EOS::parse_type(fluid1.eos), fluid1, p_val, T_val, rho1);
+                double chi2 = EOS::compute_chi_T(EOS::parse_type(fluid2.eos), fluid2, p_val, T_val, rho2);
                 if (fields.chi_T.size() > (size_t)idx) {
                     fields.chi_T[idx] = c * chi1 + (1.0 - c) * chi2;
                 }
             }
+            fields.mu[idx]  = c * fluid1.mu  + (1.0 - c) * fluid2.mu;
         }
     }
 
     MpiComm::sync_cell_scalar(mesh, fields.rho);
     MpiComm::sync_cell_scalar(mesh, fields.mu);
+    if (compressible && !fields.chi_T.empty()) {
+        MpiComm::sync_cell_scalar(mesh, fields.chi_T);
+    }
     if (mesh.is_boundary_left) {
         for (int j = 0; j <= ny + 1; ++j) {
             fields.mu[mesh.cell_idx(0, j)]  = fields.mu[mesh.cell_idx(1, j)];
@@ -576,7 +629,11 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
                 double m_NW = fields.mu[mesh.cell_idx(i - 1, j)];
                 double m_NE = fields.mu[mesh.cell_idx(i, j)];
 
-                fields.mu_node[n_idx] = 4.0 / (1.0 / m_SW + 1.0 / m_SE + 1.0 / m_NW + 1.0 / m_NE);
+                if (m_SW <= 1.0e-30 || m_SE <= 1.0e-30 || m_NW <= 1.0e-30 || m_NE <= 1.0e-30) {
+                    fields.mu_node[n_idx] = 0.25 * (m_SW + m_SE + m_NW + m_NE);
+                } else {
+                    fields.mu_node[n_idx] = 4.0 / (1.0 / m_SW + 1.0 / m_SE + 1.0 / m_NW + 1.0 / m_NE);
+                }
             }
         }
     }
@@ -880,7 +937,7 @@ void InterfaceTracker::advect(const Mesh2D& mesh, FlowFields& fields, double dt)
     if (enable_svof_smoothing) {
         smooth_svof_helmholtz(mesh, fields);
     }
-    update_physical_properties(mesh, fields);
+    update_physical_properties(mesh, fields, compressible && enable_ssp_rk3_momentum);
     if (enable_diffusion_smoothing) {
         smooth_diffusion(mesh, fields);
     }
@@ -1155,14 +1212,40 @@ void InterfaceTracker::advect_weymouth_yue(const Mesh2D& mesh, FlowFields& field
     ReconstructionMethod recon_method = InterfaceReconstruction::parse_reconstruction_method(vof_cfg.reconstruction_method);
     bool x_first = (step_count % 2 == 0);
 
-    // 1. Fonction indicatrice de dilatation binaire C_d(i,j) figee au temps n (Weymouth & Yue, JCP 2010, Eq. 14)
+    // 1. Fonction indicatrice de dilatation C_d figée au temps n :
+    //    - Incompressible : binaire (Weymouth & Yue, JCP 2010, Eq. 14)
+    //    - Compressible   : continue C^n (El Ouafa et al., Fluids 2024, Eq. 8)
     std::vector<double> C_d((nx + 2) * (ny + 2), 0.0);
     for (int j = 0; j <= ny + 1; ++j) {
         for (int i = 0; i <= nx + 1; ++i) {
             int idx = mesh.cell_idx(i, j);
-            C_d[idx] = (fields.C[idx] >= 0.5) ? 1.0 : 0.0;
+            if (compressible) {
+                C_d[idx] = std::clamp(fields.C[idx], 0.0, 1.0);
+            } else {
+                C_d[idx] = (fields.C[idx] >= 0.5) ? 1.0 : 0.0;
+            }
         }
     }
+
+    // Vitesse advectrice : v_adv^{(2)} = (3 v^n - v^{n-1}) / 2 en All-Mach SSP-RK3
+    std::vector<double> u_adv_buf, v_adv_buf;
+    const std::vector<double>* u_ptr = &fields.u;
+    const std::vector<double>* v_ptr = &fields.v;
+    if (compressible && enable_ssp_rk3_momentum && fields.has_nm1 &&
+        fields.u_nm1.size() == fields.u.size() && fields.v_nm1.size() == fields.v.size()) {
+        u_adv_buf.resize(fields.u.size());
+        v_adv_buf.resize(fields.v.size());
+        for (size_t k = 0; k < fields.u.size(); ++k) {
+            u_adv_buf[k] = 1.5 * fields.u[k] - 0.5 * fields.u_nm1[k];
+        }
+        for (size_t k = 0; k < fields.v.size(); ++k) {
+            v_adv_buf[k] = 1.5 * fields.v[k] - 0.5 * fields.v_nm1[k];
+        }
+        u_ptr = &u_adv_buf;
+        v_ptr = &v_adv_buf;
+    }
+    const std::vector<double>& u_adv = *u_ptr;
+    const std::vector<double>& v_adv = *v_ptr;
 
     // Remplissage des conditions aux limites fantômes pour C
     auto fill_ghost_C = [&](std::vector<double>& c_arr) {
@@ -1207,7 +1290,7 @@ void InterfaceTracker::advect_weymouth_yue(const Mesh2D& mesh, FlowFields& field
 
         for (int j = 1; j <= ny; ++j) {
             for (int i = 1; i <= nx + 1; ++i) {
-                double u_face = fields.u[mesh.u_idx(i, j)];
+                double u_face = u_adv[mesh.u_idx(i, j)];
                 double delta_x = std::abs(u_face) * dt;
                 if (delta_x <= 1.0e-14) continue;
 
@@ -1229,7 +1312,7 @@ void InterfaceTracker::advect_weymouth_yue(const Mesh2D& mesh, FlowFields& field
         // Raccordement périodique strict des flux géométriques VOF
         if (!mesh.is_boundary_left && mesh.dims[0] == 1) {
             for (int j = 1; j <= ny; ++j) {
-                if (fields.u[mesh.u_idx(1, j)] >= 0.0) {
+                if (u_adv[mesh.u_idx(1, j)] >= 0.0) {
                     f_vol_x[mesh.cell_idx(1, j)] = f_vol_x[mesh.cell_idx(nx + 1, j)];
                 } else {
                     f_vol_x[mesh.cell_idx(nx + 1, j)] = f_vol_x[mesh.cell_idx(1, j)];
@@ -1242,8 +1325,8 @@ void InterfaceTracker::advect_weymouth_yue(const Mesh2D& mesh, FlowFields& field
                 int idx = mesh.cell_idx(i, j);
                 double fx_in  = f_vol_x[mesh.cell_idx(i, j)];
                 double fx_out = f_vol_x[mesh.cell_idx(i + 1, j)];
-                double u_in   = fields.u[mesh.u_idx(i, j)];
-                double u_out  = fields.u[mesh.u_idx(i + 1, j)];
+                double u_in   = u_adv[mesh.u_idx(i, j)];
+                double u_out  = u_adv[mesh.u_idx(i + 1, j)];
 
                 // Advection conservatrice Weymouth & Yue (JCP 2010, Eq. 15) avec compensation de dilatation 1D
                 C_out[idx] = C_in[idx] - (fx_out - fx_in) / cell_area + C_d[idx] * (dt / dx) * (u_out - u_in);
@@ -1264,7 +1347,7 @@ void InterfaceTracker::advect_weymouth_yue(const Mesh2D& mesh, FlowFields& field
 
         for (int j = 1; j <= ny + 1; ++j) {
             for (int i = 1; i <= nx; ++i) {
-                double v_face = fields.v[mesh.v_idx(i, j)];
+                double v_face = v_adv[mesh.v_idx(i, j)];
                 double delta_y = std::abs(v_face) * dt;
                 if (delta_y <= 1.0e-14) continue;
 
@@ -1286,7 +1369,7 @@ void InterfaceTracker::advect_weymouth_yue(const Mesh2D& mesh, FlowFields& field
         // Raccordement périodique strict des flux géométriques VOF en Y
         if (!mesh.is_boundary_bottom && mesh.dims[1] == 1) {
             for (int i = 1; i <= nx; ++i) {
-                if (fields.v[mesh.v_idx(i, 1)] >= 0.0) {
+                if (v_adv[mesh.v_idx(i, 1)] >= 0.0) {
                     f_vol_y[mesh.cell_idx(i, 1)] = f_vol_y[mesh.cell_idx(i, ny + 1)];
                 } else {
                     f_vol_y[mesh.cell_idx(i, ny + 1)] = f_vol_y[mesh.cell_idx(i, 1)];
@@ -1299,8 +1382,8 @@ void InterfaceTracker::advect_weymouth_yue(const Mesh2D& mesh, FlowFields& field
                 int idx = mesh.cell_idx(i, j);
                 double fy_in  = f_vol_y[mesh.cell_idx(i, j)];
                 double fy_out = f_vol_y[mesh.cell_idx(i, j + 1)];
-                double v_in   = fields.v[mesh.v_idx(i, j)];
-                double v_out  = fields.v[mesh.v_idx(i, j + 1)];
+                double v_in   = v_adv[mesh.v_idx(i, j)];
+                double v_out  = v_adv[mesh.v_idx(i, j + 1)];
 
                 // Advection conservatrice Weymouth & Yue (JCP 2010, Eq. 16) avec compensation de dilatation 1D
                 C_out[idx] = C_in[idx] - (fy_out - fy_in) / cell_area + C_d[idx] * (dt / dy) * (v_out - v_in);
