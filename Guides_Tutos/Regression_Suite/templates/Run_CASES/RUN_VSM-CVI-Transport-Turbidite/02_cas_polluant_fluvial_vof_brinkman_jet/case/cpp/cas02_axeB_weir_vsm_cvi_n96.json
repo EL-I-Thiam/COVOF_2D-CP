@@ -1,0 +1,138 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "P2_3_FLUVIAL_WEIR",
+  "mesh": {
+    "nx": 96,
+    "ny": 32,
+    "lx": 3.0,
+    "ly": 1.0
+  },
+  "physics": {
+    "enable_two_phase": true,
+    "enable_convection": true,
+    "convective_scheme": "CENTERED",
+    "gx": 0.0,
+    "gy": -9.81,
+    "fluid1": {
+      "rho": 1000.0,
+      "mu": 10.0
+    },
+    "fluid2": {
+      "rho": 1.2,
+      "mu": 0.018
+    }
+  },
+  "obstacles": [
+    {
+      "type": "BOX",
+      "x0": 1.1,
+      "y0": 0.0,
+      "x1": 1.25,
+      "y1": 0.25,
+      "permeability": 1e-14
+    }
+  ],
+  "vof": {
+    "reconstruction_method": "PLIC",
+    "advection_method": "WEYMOUTH_YUE",
+    "use_markers": true,
+    "marker_advection_scheme": "CVI_RK2"
+  },
+  "initial_condition": {
+    "type": "DAM_BREAK",
+    "box_x0": 0.0,
+    "box_y0": 0.0,
+    "box_x1": 3.0,
+    "box_y1": 0.65,
+    "u": 0.5,
+    "v": 0.0
+  },
+  "time": {
+    "time_scheme": "GEAR",
+    "dt": 0.005,
+    "t_final": 3.0,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "DIRICHLET",
+      "u": 0.5,
+      "v": 0.0,
+      "water_height": 0.65,
+      "phi_type": "DIRICHLET",
+      "phi": 0.0
+    },
+    "right": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0,
+      "phi_type": "NEUMANN"
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "phi_type": "NEUMANN"
+    },
+    "top": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "phi_type": "NEUMANN"
+    }
+  },
+  "scalar_transport": {
+    "enabled": true,
+    "scheme": "VSM_CVI",
+    "diffusivity": 1e-06,
+    "phase_confined": true,
+    "water_threshold": 0.5,
+    "mask_obstacles": true,
+    "drop_outflow_particles": true,
+    "write_diagnostics": true,
+    "sources": [
+      {
+        "type": "DISK",
+        "xc": 0.55,
+        "yc": 0.28,
+        "radius": 0.07,
+        "rate": 2.0,
+        "t_start": 0.0,
+        "t_end": 1.0
+      }
+    ],
+    "station_x": [
+      1.4,
+      2.0,
+      2.6
+    ]
+  },
+  "vsm": {
+    "enabled": true,
+    "ppdpc": 4,
+    "advection_scheme": "CVI_RK2",
+    "time_splitting": "SOS",
+    "diffusion_time": "CRANK_NICOLSON",
+    "reseeding_mode": "SUBQUADRANT_2X2",
+    "max_per_quadrant": 8,
+    "write_particles_vtk": false
+  },
+  "solver": {
+    "type": "AAL",
+    "adaptative_al": true,
+    "k_aal": 10.0,
+    "uzawa_iter": 2,
+    "linear_solver": "BICGSTAB2",
+    "tol": 1e-07,
+    "max_iter": 150,
+    "use_precond": true,
+    "precond_type": "BLOCK_TRIANGULAR"
+  },
+  "output": {
+    "output_dir": "output/cpp/axeB_weir_vsm_cvi_n96",
+    "case_name": "c02_axeB_weir_vsm_cvi_n96",
+    "vtk_interval": 100,
+    "log_interval": 100,
+    "write_csv_history": false
+  }
+}

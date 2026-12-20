@@ -1,0 +1,74 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "CAS_3_7",
+  "steady_state_tol": 1e-13,
+  "mesh": {
+    "nx": 32,
+    "ny": 32,
+    "lx": 1.0,
+    "ly": 0.1
+  },
+  "physics": {
+    "enable_two_phase": false,
+    "enable_surface_tension": false,
+    "enable_convection": true,
+    "convective_scheme": "UPWIND",
+    "convective_linearization": "PICARD",
+    "gx": 0.0,
+    "gy": 0.0,
+    "fluid1": {
+      "rho": 1.0,
+      "mu": 0.001
+    }
+  },
+  "time": {
+    "time_scheme": "EULER",
+    "dt": 0.1,
+    "t_final": 0.5,
+    "cfl_max": 0.5,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "DIRICHLET",
+      "u": 0.001,
+      "u_mean": 0.001,
+      "v": 0.0,
+      "profile": "PARABOLIC"
+    },
+    "right": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "top": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0
+    }
+  },
+  "solver": {
+    "type": "MONOLITHIC",
+    "linear_solver": "BICGSTAB2",
+    "precond_type": "BLOCK_TRIANGULAR",
+    "use_precond": true,
+    "tol": 1e-12,
+    "max_iter": 1000,
+    "r_al": 0.0,
+    "adaptative_al": false,
+    "k_aal": 100.0,
+    "uzawa_iter": 1
+  },
+  "output": {
+    "output_dir": "output/cpp/g32_mono",
+    "case_name": "cas_3_poiseuille_g32_mono",
+    "vtk_interval": 5,
+    "log_interval": 1,
+    "write_csv_history": true
+  }
+}

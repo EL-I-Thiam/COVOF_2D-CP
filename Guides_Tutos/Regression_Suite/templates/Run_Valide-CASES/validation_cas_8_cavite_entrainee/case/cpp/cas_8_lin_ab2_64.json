@@ -1,0 +1,67 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "CAS_8_CAVITE_ENTRAINEE_RE1000",
+  "mesh": {
+    "nx": 64,
+    "ny": 64,
+    "lx": 1.0,
+    "ly": 1.0
+  },
+  "physics": {
+    "enable_two_phase": false,
+    "enable_convection": true,
+    "convective_scheme": "CENTERED",
+    "convective_linearization": "ADAMS_BASHFORTH",
+    "fluid1": {
+      "rho": 1.0,
+      "mu": 0.001
+    },
+    "gx": 0.0,
+    "gy": 0.0
+  },
+  "time": {
+    "time_scheme": "GEAR",
+    "dt": 0.05,
+    "t_final": 50.0,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "right": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "top": {
+      "type": "DIRICHLET",
+      "u": -1.0,
+      "v": 0.0
+    }
+  },
+  "solver": {
+    "type": "MONOLITHIC",
+    "linear_solver": "BICGSTAB2",
+    "tol": 1e-09,
+    "max_iter": 800,
+    "r_al": 0.0,
+    "uzawa_iter": 1,
+    "use_precond": true,
+    "precond_type": "BLOCK_TRIANGULAR"
+  },
+  "output": {
+    "output_dir": "output/cpp/lin_ab2_64",
+    "case_name": "cas8_lin_ab2_64",
+    "vtk_interval": 1000,
+    "log_interval": 200,
+    "write_csv_history": true
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "P3_1B_ROUSE_1D",
+  "mesh": {
+    "nx": 8,
+    "ny": 32,
+    "lx": 0.2,
+    "ly": 1.0
+  },
+  "physics": {
+    "enable_two_phase": false,
+    "enable_convection": false,
+    "gx": 0.0,
+    "gy": -9.81,
+    "fluid1": {
+      "rho": 1000.0,
+      "mu": 0.001
+    }
+  },
+  "initial_condition": {
+    "type": "SINGLE_PHASE",
+    "u": 0.0,
+    "v": 0.0
+  },
+  "time": {
+    "time_scheme": "EULER",
+    "dt": 0.025,
+    "t_final": 80.0,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "right": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "top": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    }
+  },
+  "sediment": {
+    "enabled": true,
+    "scheme": "VSM_CVI",
+    "buoyancy_mode": "NONE",
+    "settling_model": "CONSTANT",
+    "settling_splitting": "COMBINED_CVI",
+    "w_s0": 0.02,
+    "diffusivity": 0.01,
+    "bed_flux_enabled": false,
+    "write_diagnostics": true,
+    "ic_type": "UNIFORM",
+    "ic_value": 0.01
+  },
+  "vsm": {
+    "enabled": true,
+    "ppdpc": 4,
+    "reseeding_mode": "SUBQUADRANT_2X2",
+    "max_per_quadrant": 8,
+    "write_particles_vtk": false
+  },
+  "solver": {
+    "type": "MONOLITHIC",
+    "preconditioner": "BLOCK_TRIANGULAR",
+    "linear_solver": "FGMRES",
+    "tol": 1e-10,
+    "max_iter": 100,
+    "gmres_restart": 30
+  },
+  "output": {
+    "output_dir": "output/cpp/axeB_rouse_comb_n32",
+    "case_name": "c03_axeB_rouse_comb_n32",
+    "vtk_interval": 3200,
+    "log_interval": 320,
+    "write_csv_history": false
+  }
+}

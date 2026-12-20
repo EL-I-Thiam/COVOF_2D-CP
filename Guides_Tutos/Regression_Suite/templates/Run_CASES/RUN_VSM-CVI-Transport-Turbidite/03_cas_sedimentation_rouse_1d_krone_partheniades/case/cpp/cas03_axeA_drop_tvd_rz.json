@@ -1,0 +1,99 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "P3_1A_SETTLING_1D",
+  "mesh": {
+    "nx": 8,
+    "ny": 64,
+    "lx": 0.2,
+    "ly": 1.0
+  },
+  "physics": {
+    "enable_two_phase": false,
+    "enable_convection": false,
+    "gx": 0.0,
+    "gy": -9.81,
+    "fluid1": {
+      "rho": 1000.0,
+      "mu": 0.001
+    }
+  },
+  "initial_condition": {
+    "type": "SINGLE_PHASE",
+    "u": 0.0,
+    "v": 0.0
+  },
+  "time": {
+    "time_scheme": "EULER",
+    "dt": 0.05,
+    "t_final": 20.0,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "right": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "top": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    }
+  },
+  "sediment": {
+    "enabled": true,
+    "scheme": "EULERIAN_TVD",
+    "buoyancy_mode": "NONE",
+    "settling_model": "RICHARDSON_ZAKI",
+    "settling_splitting": "STRANG_VERTICAL",
+    "S_max": 0.65,
+    "rz_exponent": 4.65,
+    "w_s0": 0.05,
+    "diffusivity": 0.0,
+    "bed_flux_enabled": true,
+    "tau_cd": -1.0,
+    "write_diagnostics": true,
+    "ic_type": "BOX",
+    "ic_value": 0.1,
+    "ic_x0": 0.0,
+    "ic_x1": 0.2,
+    "ic_y0": 0.4,
+    "ic_y1": 0.8
+  },
+  "vsm": {
+    "enabled": false,
+    "ppdpc": 4,
+    "reseeding_mode": "SUBQUADRANT_2X2",
+    "max_per_quadrant": 8,
+    "write_particles_vtk": false
+  },
+  "solver": {
+    "type": "MONOLITHIC",
+    "preconditioner": "BLOCK_TRIANGULAR",
+    "linear_solver": "FGMRES",
+    "tol": 1e-10,
+    "max_iter": 100,
+    "gmres_restart": 30
+  },
+  "output": {
+    "output_dir": "output/cpp/axeA_drop_tvd_rz",
+    "case_name": "c03_axeA_drop_tvd_rz",
+    "vtk_interval": 40,
+    "log_interval": 10,
+    "write_csv_history": false
+  }
+}

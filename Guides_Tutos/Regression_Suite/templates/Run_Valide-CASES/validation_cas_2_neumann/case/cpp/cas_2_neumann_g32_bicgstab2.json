@@ -1,0 +1,48 @@
+{
+  "mode": "LAPLACIAN",
+  "test_case": "CAS_3_2_NEUMANN",
+  "source_term": 0.0,
+  "mesh": {
+    "nx": 32,
+    "ny": 32,
+    "lx": 1.0,
+    "ly": 1.0
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "right": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "bottom": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "top": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0
+    }
+  },
+  "solver": {
+    "type": "MONOLITHIC",
+    "linear_solver": "BICGSTAB2",
+    "precond_type": "BLOCK_TRIANGULAR",
+    "use_precond": true,
+    "tol": 1e-14,
+    "max_iter": 10000
+  },
+  "output": {
+    "output_dir": "output/cpp/g32_bicgstab2",
+    "case_name": "cas_2_neumann_g32_bicgstab2",
+    "vtk_interval": 1,
+    "log_interval": 1,
+    "write_csv_history": true
+  }
+}

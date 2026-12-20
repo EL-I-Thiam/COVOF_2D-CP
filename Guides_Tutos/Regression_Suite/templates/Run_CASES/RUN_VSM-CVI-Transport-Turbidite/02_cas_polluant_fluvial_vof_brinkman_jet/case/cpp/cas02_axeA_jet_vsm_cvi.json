@@ -1,0 +1,124 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "P2_2_BOT_JET_OUTFALL",
+  "mesh": {
+    "nx": 80,
+    "ny": 40,
+    "lx": 2.0,
+    "ly": 1.0
+  },
+  "physics": {
+    "enable_two_phase": true,
+    "enable_convection": true,
+    "convective_scheme": "CENTERED",
+    "gx": 0.0,
+    "gy": -9.81,
+    "fluid1": {
+      "rho": 1000.0,
+      "mu": 10.0
+    },
+    "fluid2": {
+      "rho": 1.2,
+      "mu": 0.018
+    }
+  },
+  "vof": {
+    "reconstruction_method": "PLIC",
+    "advection_method": "WEYMOUTH_YUE",
+    "use_markers": true,
+    "marker_advection_scheme": "CVI_RK2"
+  },
+  "initial_condition": {
+    "type": "DAM_BREAK",
+    "box_x0": 0.0,
+    "box_y0": 0.0,
+    "box_x1": 2.0,
+    "box_y1": 0.6,
+    "u": 0.5,
+    "v": 0.0
+  },
+  "time": {
+    "time_scheme": "GEAR",
+    "dt": 0.005,
+    "t_final": 2.0,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "DIRICHLET",
+      "u": 0.5,
+      "v": 0.0,
+      "water_height": 0.6,
+      "phi_type": "DIRICHLET",
+      "phi": 0.0
+    },
+    "right": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0,
+      "phi_type": "NEUMANN"
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.15,
+      "profile": "JET_INLET",
+      "jet_center": 0.7,
+      "jet_width": 0.14,
+      "phi_type": "DIRICHLET",
+      "phi": 1.0,
+      "phi_profile": "JET_INLET",
+      "phi_center": 0.7,
+      "phi_width": 0.14
+    },
+    "top": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "phi_type": "NEUMANN"
+    }
+  },
+  "scalar_transport": {
+    "enabled": true,
+    "scheme": "VSM_CVI",
+    "diffusivity": 1e-05,
+    "phase_confined": true,
+    "water_threshold": 0.5,
+    "mask_obstacles": true,
+    "drop_outflow_particles": true,
+    "write_diagnostics": true,
+    "station_x": [
+      0.9,
+      1.4,
+      1.8
+    ]
+  },
+  "vsm": {
+    "enabled": true,
+    "ppdpc": 4,
+    "advection_scheme": "CVI_RK2",
+    "time_splitting": "SOS",
+    "diffusion_time": "CRANK_NICOLSON",
+    "reseeding_mode": "SUBQUADRANT_2X2",
+    "max_per_quadrant": 8,
+    "write_particles_vtk": false
+  },
+  "solver": {
+    "type": "AAL",
+    "adaptative_al": true,
+    "k_aal": 10.0,
+    "uzawa_iter": 2,
+    "linear_solver": "BICGSTAB2",
+    "tol": 1e-07,
+    "max_iter": 150,
+    "use_precond": true,
+    "precond_type": "BLOCK_TRIANGULAR"
+  },
+  "output": {
+    "output_dir": "output/cpp/axeA_jet_vsm_cvi",
+    "case_name": "c02_axeA_jet_vsm_cvi",
+    "vtk_interval": 100,
+    "log_interval": 100,
+    "write_csv_history": false
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "mode": "SCALAR_ROTATION",
+  "test_case": "SCALAR_ROTATION",
+  "mesh": {
+    "nx": 32,
+    "ny": 32,
+    "lx": 1.0,
+    "ly": 1.0
+  },
+  "physics": {
+    "enable_two_phase": false,
+    "enable_energy": false,
+    "enable_convection": true,
+    "convective_scheme": "CENTERED",
+    "fluid1": {
+      "rho": 1.0,
+      "mu": 1.0,
+      "Cp": 1.0,
+      "k_thermal": 1e-06,
+      "beta": 0.0
+    }
+  },
+  "time": {
+    "time_scheme": "GEAR",
+    "dt": 0.01,
+    "t_final": 4.0,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "T_type": "DIRICHLET",
+      "T": 0.0
+    },
+    "right": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "T_type": "DIRICHLET",
+      "T": 0.0
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "T_type": "DIRICHLET",
+      "T": 0.0
+    },
+    "top": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "T_type": "DIRICHLET",
+      "T": 0.0
+    }
+  },
+  "solver": {
+    "linear_solver": "BICGSTAB2",
+    "tol": 1e-10,
+    "max_iter": 1000,
+    "use_precond": true,
+    "precond_type": "JACOBI"
+  },
+  "scalar_rotation": {
+    "omega": 1.5707963267948966,
+    "rot_center_x": 0.5,
+    "rot_center_y": 0.5,
+    "peak_center_x": 0.5,
+    "peak_center_y": 0.75,
+    "peak_radius": 0.1,
+    "diffusivity": 1e-06,
+    "dom_radius": 0.5,
+    "bessel_modes": 200,
+    "scheme": "EULERIAN_UPWIND"
+  },
+  "vsm": {
+    "enabled": false,
+    "ppdpc": 4,
+    "advection_scheme": "CVI_RK2",
+    "time_splitting": "SOS",
+    "diffusion_time": "CRANK_NICOLSON",
+    "reseeding_mode": "SUBQUADRANT_2X2",
+    "max_per_quadrant": 8,
+    "write_particles_vtk": false
+  },
+  "output": {
+    "output_dir": "output/cpp/axeA_eul_upw_n32",
+    "case_name": "c01_axeA_eul_upw_n32",
+    "vtk_interval": 400,
+    "log_interval": 100,
+    "write_csv_history": false
+  }
+}

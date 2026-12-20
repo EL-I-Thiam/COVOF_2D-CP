@@ -1,0 +1,129 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "P3_4_TURBIDITY_WEIR",
+  "mesh": {
+    "nx": 96,
+    "ny": 26,
+    "lx": 3.0,
+    "ly": 0.65
+  },
+  "physics": {
+    "enable_two_phase": true,
+    "enable_convection": true,
+    "convective_scheme": "TVD_SUPERBEE",
+    "gx": 0.0,
+    "gy": -9.81,
+    "fluid1": {
+      "rho": 1000.0,
+      "mu": 0.02
+    },
+    "fluid2": {
+      "rho": 1.2,
+      "mu": 0.001
+    }
+  },
+  "initial_condition": {
+    "type": "DAM_BREAK",
+    "box_x0": 0.0,
+    "box_y0": 0.0,
+    "box_x1": 3.0,
+    "box_y1": 0.5,
+    "u": 0.0,
+    "v": 0.0
+  },
+  "vof": {
+    "reconstruction_method": "PLIC",
+    "advection_method": "WEYMOUTH_YUE",
+    "use_markers": true,
+    "marker_advection_scheme": "CVI_RK2"
+  },
+  "time": {
+    "time_scheme": "GEAR",
+    "dt": 0.012,
+    "t_final": 7.5,
+    "adaptive_dt": true,
+    "cfl_max": 0.35
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "FREE_SLIP",
+      "S_type": "NEUMANN"
+    },
+    "right": {
+      "type": "FREE_SLIP",
+      "S_type": "NEUMANN"
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "top": {
+      "type": "FREE_SLIP",
+      "S_type": "NEUMANN"
+    }
+  },
+  "obstacles": [
+    {
+      "type": "BOX",
+      "x0": 1.35,
+      "y0": 0.0,
+      "x1": 1.5,
+      "y1": 0.2,
+      "permeability": 1e-14
+    }
+  ],
+  "sediment": {
+    "enabled": true,
+    "scheme": "VSM_CVI",
+    "buoyancy_mode": "BOUSSINESQ",
+    "settling_model": "CONSTANT",
+    "settling_splitting": "STRANG_VERTICAL",
+    "w_s0": 0.005,
+    "diffusivity": 1e-05,
+    "rho_s": 2650.0,
+    "S_ref": 0.0,
+    "bed_flux_enabled": true,
+    "deposit_on_obstacles": true,
+    "tau_cd": 0.5,
+    "tau_ce": 0.15,
+    "M_e": 0.0005,
+    "initial_bed_mass": 0.01,
+    "phase_confined": true,
+    "water_threshold": 0.5,
+    "mask_obstacles": true,
+    "ic_type": "LOCK_EXCHANGE_LEFT",
+    "ic_value": 0.02,
+    "ic_x1": 1.0,
+    "ic_y0": 0.0,
+    "ic_y1": 0.5,
+    "station_x": [
+      1.2,
+      1.8,
+      2.4
+    ]
+  },
+  "vsm": {
+    "enabled": true,
+    "ppdpc": 4,
+    "reseeding_mode": "SUBQUADRANT_2X2",
+    "max_per_quadrant": 8,
+    "write_particles_vtk": false
+  },
+  "solver": {
+    "type": "MONOLITHIC",
+    "preconditioner": "BLOCK_TRIANGULAR",
+    "linear_solver": "FGMRES",
+    "tol": 1e-07,
+    "max_iter": 150,
+    "gmres_restart": 30
+  },
+  "output": {
+    "output_dir": "output/cpp/axeB_weir_vsm_strang",
+    "case_name": "c05_axeB_weir_vsm_strang",
+    "vtk_interval": 40,
+    "log_interval": 150,
+    "write_csv_history": false
+  }
+}

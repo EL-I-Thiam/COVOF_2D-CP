@@ -1,0 +1,98 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "P3_1C_EROSION_BED_BC",
+  "mesh": {
+    "nx": 16,
+    "ny": 8,
+    "lx": 1.0,
+    "ly": 0.4
+  },
+  "physics": {
+    "enable_two_phase": false,
+    "enable_convection": true,
+    "convective_scheme": "CENTERED",
+    "gx": 0.0,
+    "gy": -9.81,
+    "fluid1": {
+      "rho": 1000.0,
+      "mu": 0.01
+    }
+  },
+  "initial_condition": {
+    "type": "SINGLE_PHASE",
+    "u": 1.0,
+    "v": 0.0
+  },
+  "time": {
+    "time_scheme": "EULER",
+    "dt": 0.02,
+    "t_final": 0.2,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "DIRICHLET",
+      "u": 1.0,
+      "v": 0.0,
+      "S_type": "DIRICHLET",
+      "S": 0.0
+    },
+    "right": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    },
+    "top": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "S_type": "NEUMANN"
+    }
+  },
+  "sediment": {
+    "enabled": true,
+    "scheme": "VSM_CVI",
+    "buoyancy_mode": "NONE",
+    "settling_model": "CONSTANT",
+    "settling_splitting": "STRANG_VERTICAL",
+    "w_s0": 0.005,
+    "diffusivity": 0.0001,
+    "bed_flux_enabled": true,
+    "initial_bed_mass": 0.5,
+    "tau_cd": 0.0001,
+    "tau_ce": 0.0001,
+    "M_e": 0.5,
+    "erodible_infinite_bed": false,
+    "write_diagnostics": true,
+    "ic_type": "ZERO"
+  },
+  "vsm": {
+    "enabled": true,
+    "ppdpc": 4,
+    "reseeding_mode": "SUBQUADRANT_2X2",
+    "max_per_quadrant": 8,
+    "write_particles_vtk": false
+  },
+  "solver": {
+    "type": "MONOLITHIC",
+    "preconditioner": "BLOCK_TRIANGULAR",
+    "linear_solver": "FGMRES",
+    "tol": 1e-10,
+    "max_iter": 100,
+    "gmres_restart": 30
+  },
+  "output": {
+    "output_dir": "output/cpp/axeC_erosion_dirichlet",
+    "case_name": "c03_axeC_erosion_dirichlet",
+    "vtk_interval": 2,
+    "log_interval": 1,
+    "write_csv_history": false
+  }
+}

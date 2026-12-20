@@ -1,0 +1,80 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "CAS_9_MARCHE_RE400",
+  "mesh": {
+    "nx": 128,
+    "ny": 32,
+    "lx": 40.0,
+    "ly": 2.0612244898
+  },
+  "physics": {
+    "enable_two_phase": false,
+    "enable_convection": true,
+    "convective_scheme": "CENTERED",
+    "convective_linearization": "NEWTON",
+    "fluid1": {
+      "rho": 1.0,
+      "mu": 0.005
+    },
+    "gx": 0.0,
+    "gy": 0.0
+  },
+  "obstacles": [
+    {
+      "type": "BOX",
+      "x0": 0.0,
+      "y0": 0.0,
+      "x1": 4.0,
+      "y1": 1.0,
+      "permeability": 1e-14
+    }
+  ],
+  "time": {
+    "time_scheme": "GEAR",
+    "dt": 0.05,
+    "t_final": 100.0,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "DIRICHLET",
+      "profile": "POISEUILLE_STEP",
+      "y_step": 1.0,
+      "u_mean": 1.0,
+      "u": 1.0,
+      "v": 0.0
+    },
+    "right": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "top": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0
+    }
+  },
+  "solver": {
+    "type": "AUGMENTED_LAGRANGIAN",
+    "linear_solver": "GMRES",
+    "tol": 1e-08,
+    "max_iter": 800,
+    "r_al": 10.0,
+    "uzawa_iter": 3,
+    "use_precond": true,
+    "precond_type": "BLOCK_TRIANGULAR"
+  },
+  "output": {
+    "output_dir": "output/cpp/sol_gmres_400",
+    "case_name": "cas9_sol_gmres_400",
+    "vtk_interval": 2000,
+    "log_interval": 200,
+    "write_csv_history": true
+  }
+}

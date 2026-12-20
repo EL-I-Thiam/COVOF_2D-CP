@@ -1,0 +1,186 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "P4_4_RIVER_WEIR_COUPLED_LES",
+  "mesh": {
+    "nx": 96,
+    "ny": 32,
+    "lx": 3.0,
+    "ly": 1.0
+  },
+  "physics": {
+    "enable_two_phase": true,
+    "enable_convection": true,
+    "convective_scheme": "CENTERED",
+    "gx": 0.0,
+    "gy": -9.81,
+    "fluid1": {
+      "rho": 1000.0,
+      "mu": 10.0
+    },
+    "fluid2": {
+      "rho": 1.2,
+      "mu": 0.018
+    }
+  },
+  "obstacles": [
+    {
+      "type": "BOX",
+      "x0": 1.1,
+      "y0": 0.0,
+      "x1": 1.25,
+      "y1": 0.25,
+      "permeability": 1e-14
+    }
+  ],
+  "vof": {
+    "reconstruction_method": "PLIC",
+    "advection_method": "WEYMOUTH_YUE",
+    "use_markers": true,
+    "marker_advection_scheme": "CVI_RK2"
+  },
+  "initial_condition": {
+    "type": "DAM_BREAK",
+    "box_x0": 0.0,
+    "box_y0": 0.0,
+    "box_x1": 3.0,
+    "box_y1": 0.65,
+    "u": 0.5,
+    "v": 0.0
+  },
+  "time": {
+    "time_scheme": "GEAR",
+    "dt": 0.005,
+    "t_final": 1.0,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "DIRICHLET",
+      "u": 0.5,
+      "v": 0.0,
+      "water_height": 0.65,
+      "phi_type": "DIRICHLET",
+      "phi": 0.0,
+      "S_type": "DIRICHLET",
+      "S": 0.0
+    },
+    "right": {
+      "type": "NEUMANN",
+      "u": 0.0,
+      "v": 0.0,
+      "phi_type": "NEUMANN",
+      "S_type": "NEUMANN"
+    },
+    "bottom": {
+      "type": "DIRICHLET",
+      "u": 0.0,
+      "v": 0.0,
+      "phi_type": "NEUMANN",
+      "S_type": "NEUMANN"
+    },
+    "top": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0,
+      "phi_type": "NEUMANN",
+      "S_type": "NEUMANN"
+    }
+  },
+  "scalar_transport": {
+    "enabled": true,
+    "scheme": "VSM_CVI",
+    "diffusivity": 1e-06,
+    "phase_confined": true,
+    "water_threshold": 0.5,
+    "mask_obstacles": true,
+    "drop_outflow_particles": true,
+    "write_diagnostics": true,
+    "sources": [
+      {
+        "type": "DISK",
+        "xc": 0.55,
+        "yc": 0.28,
+        "radius": 0.07,
+        "rate": 2.0,
+        "t_start": 0.0,
+        "t_end": 1.0
+      }
+    ],
+    "station_x": [
+      1.5,
+      2.5
+    ]
+  },
+  "sediment": {
+    "enabled": true,
+    "scheme": "VSM_CVI",
+    "buoyancy_mode": "BOUSSINESQ",
+    "settling_model": "RICHARDSON_ZAKI",
+    "settling_splitting": "STRANG_VERTICAL",
+    "viscosity_model": "CONSTANT",
+    "rho_s": 2650.0,
+    "S_max": 0.65,
+    "rz_exponent": 4.65,
+    "w_s0": 0.05,
+    "diffusivity": 1e-05,
+    "bed_flux_enabled": true,
+    "deposit_on_obstacles": true,
+    "tau_cd": 0.5,
+    "tau_ce": 0.3,
+    "M_e": 0.0001,
+    "erodible_infinite_bed": false,
+    "initial_bed_mass": 0.0,
+    "phase_confined": true,
+    "water_threshold": 0.5,
+    "mask_obstacles": true,
+    "drop_outflow_particles": true,
+    "write_diagnostics": true,
+    "ic_type": "BOX",
+    "ic_value": 0.02,
+    "ic_x0": 0.2,
+    "ic_y0": 0.0,
+    "ic_x1": 1.0,
+    "ic_y1": 0.55,
+    "station_x": [
+      1.5,
+      2.5
+    ]
+  },
+  "vsm": {
+    "enabled": true,
+    "ppdpc": 4,
+    "reseeding_mode": "SUBQUADRANT_2X2",
+    "max_per_quadrant": 8,
+    "write_particles_vtk": false
+  },
+  "turbulence": {
+    "enabled": true,
+    "model": "WALE",
+    "C_w": 0.325,
+    "Sc_t_phi": 0.7,
+    "Sc_t_S": 0.7,
+    "Pr_t": 0.9,
+    "two_phase_water_only": true,
+    "buoyancy_damping": true,
+    "wall_stress_model": "QUADRATIC_CD",
+    "bed_Cd": 0.0025
+  },
+  "solver": {
+    "type": "AAL",
+    "adaptative_al": true,
+    "k_aal": 10.0,
+    "uzawa_iter": 2,
+    "linear_solver": "BICGSTAB2",
+    "tol": 1e-07,
+    "max_iter": 150,
+    "use_precond": true,
+    "precond_type": "BLOCK_TRIANGULAR"
+  },
+  "output": {
+    "output_dir": "output/cpp/axeE_river_wale_np4",
+    "case_name": "c06_axeE_river_wale_np4",
+    "vtk_interval": 100,
+    "log_interval": 50,
+    "write_csv_history": false
+  }
+}

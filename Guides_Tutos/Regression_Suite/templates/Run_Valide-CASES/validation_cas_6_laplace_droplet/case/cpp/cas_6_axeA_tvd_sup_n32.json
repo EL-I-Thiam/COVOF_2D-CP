@@ -1,0 +1,96 @@
+{
+  "mode": "NAVIER_STOKES",
+  "test_case": "CAS_6_LAPLACE_DROPLET",
+  "mesh": {
+    "nx": 32,
+    "ny": 32,
+    "lx": 1.0,
+    "ly": 1.0
+  },
+  "physics": {
+    "enable_two_phase": true,
+    "enable_surface_tension": true,
+    "enable_convection": false,
+    "enable_energy": false,
+    "enable_diffusion_smoothing": true,
+    "diffusion_smoothing_steps": 3,
+    "enable_svof_smoothing": false,
+    "svof_filter_width": 0.5,
+    "sigma": 1.0,
+    "gx": 0.0,
+    "gy": 0.0,
+    "fluid1": {
+      "rho": 1.0,
+      "mu": 1.0
+    },
+    "fluid2": {
+      "rho": 1.0,
+      "mu": 1.0
+    }
+  },
+  "initial_condition": {
+    "type": "DROPLET",
+    "center_x": 0.5,
+    "center_y": 0.5,
+    "radius": 0.25,
+    "axis_a": 0.25,
+    "axis_b": 0.25,
+    "pert_amp": 0.0
+  },
+  "time": {
+    "time_scheme": "EULER",
+    "dt": 0.001,
+    "t_final": 0.05,
+    "cfl_max": 0.3,
+    "adaptive_dt": false
+  },
+  "boundary_conditions": {
+    "left": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "right": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "bottom": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0
+    },
+    "top": {
+      "type": "FREE_SLIP",
+      "u": 0.0,
+      "v": 0.0
+    }
+  },
+  "solver": {
+    "type": "AUGMENTED_LAGRANGIAN",
+    "linear_solver": "BICGSTAB2",
+    "tol": 1e-10,
+    "max_iter": 1000,
+    "r_al": 100.0,
+    "adaptative_al": false,
+    "k_aal": 100.0,
+    "uzawa_iter": 1,
+    "uzawa_tol": 1e-12,
+    "use_precond": true,
+    "precond_type": "BLOCK_TRIANGULAR"
+  },
+  "vof": {
+    "advection_method": "VOF_TVD",
+    "reconstruction_method": "NONE",
+    "tvd_limiter": "SUPERBEE",
+    "cfl_vof": 0.3,
+    "use_markers": false
+  },
+  "output": {
+    "output_dir": "output/cpp/axeA_tvd_sup_n32",
+    "case_name": "cas_6_axeA_tvd_sup_n32",
+    "vtk_interval": 10,
+    "log_interval": 2,
+    "write_csv_history": true
+  }
+}

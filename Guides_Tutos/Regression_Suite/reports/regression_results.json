@@ -1,0 +1,1031 @@
+{
+  "timestamp": "2026-12-20T22:50:35Z",
+  "mode": "full",
+  "engines": [
+    "cpp",
+    "fortran"
+  ],
+  "total_wall_seconds": 465.51294091599993,
+  "results": [
+    {
+      "id": "R00_cvi_math_solenoidality",
+      "group": "G0_CVI_Math",
+      "title": "V\u00e9rification analytique divergence CVI Variante B vs bilin\u00e9aire Q1",
+      "source": "Run_CASES/RUN_FC-WY-CVI-Marker/verify_cvi_markers.py",
+      "methods": [
+        "CVI_RK2",
+        "BILINEAR_Q1"
+      ],
+      "passed": true,
+      "elapsed_s": 0.11981591700168792,
+      "engine_results": {
+        "math": {
+          "passed": true,
+          "elapsed_s": 0.11978408301365562,
+          "metrics": {
+            "max_div_cvi": 3.907985046680551e-11,
+            "max_div_q1": 95.81725481277181
+          },
+          "note": "max|div(CVI)|=3.91e-11, max|div(Q1)|=9.58e+01"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R01a_laplacian_dirichlet_cg",
+      "group": "G1_Mono_NS",
+      "title": "Laplacien Dirichlet (CG + JACOBI)",
+      "source": "Run_Valide-CASES/validation_cas_1_laplacian",
+      "methods": [
+        "LAPLACIAN",
+        "DIRICHLET",
+        "CG",
+        "JACOBI"
+      ],
+      "passed": true,
+      "elapsed_s": 0.40111233400239144,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.24963408400071785,
+          "metrics": {
+            "err_l2": 2.48328e-05,
+            "err_linf": 3.70797e-05
+          },
+          "note": "L2=2.483e-05"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.1404822499898728,
+          "metrics": {
+            "err_l2": 2.483279e-05,
+            "err_linf": 3.707968e-05
+          },
+          "note": "L2=2.483e-05"
+        }
+      },
+      "parity_note": "Parit\u00e9 err_l2: diff=1.00e-11",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R01b_laplacian_dirichlet_bicg_direct",
+      "group": "G1_Mono_NS",
+      "title": "Laplacien Dirichlet (BICGSTAB2 & DIRECT)",
+      "source": "Run_Valide-CASES/validation_cas_1_laplacian",
+      "methods": [
+        "LAPLACIAN",
+        "BICGSTAB2",
+        "DIRECT"
+      ],
+      "passed": true,
+      "elapsed_s": 0.6954908749903552,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.42278366700338665,
+          "metrics": {
+            "bicg_err_l2": 2.48328e-05,
+            "direct_err_l2": 2.48328e-05,
+            "bicg_direct_diff": 0.0
+          },
+          "note": "bicg:L2=2.48e-05 ; direct:L2=2.48e-05"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.2574331250070827,
+          "metrics": {
+            "bicg_err_l2": 2.483279e-05,
+            "direct_err_l2": 2.483279e-05,
+            "bicg_direct_diff": 0.0
+          },
+          "note": "bicg:L2=2.48e-05 ; direct:L2=2.48e-05"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R02_laplacian_neumann",
+      "group": "G1_Mono_NS",
+      "title": "Laplacien Neumann homog\u00e8ne (BICGSTAB2)",
+      "source": "Run_Valide-CASES/validation_cas_2_neumann",
+      "methods": [
+        "LAPLACIAN",
+        "NEUMANN",
+        "BICGSTAB2"
+      ],
+      "passed": true,
+      "elapsed_s": 0.3613670420018025,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.22049908401095308,
+          "metrics": {
+            "err_l2": 6.08723e-14,
+            "err_linf": 7.48221e-14
+          },
+          "note": "L2=6.087e-14"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.1330712499911897,
+          "metrics": {
+            "err_l2": 1.11948e-13,
+            "err_linf": 1.248307e-13
+          },
+          "note": "L2=1.119e-13"
+        }
+      },
+      "parity_note": "Parit\u00e9 err_l2: diff=5.11e-14",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R03_poiseuille_steady_mono_al_direct",
+      "group": "G1_Mono_NS",
+      "title": "Poiseuille stationnaire (MONOLITHIC, AL, DIRECT)",
+      "source": "Run_Valide-CASES/validation_cas_3_poiseuille",
+      "methods": [
+        "NAVIER_STOKES",
+        "PARABOLIC",
+        "MONOLITHIC",
+        "AUGMENTED_LAGRANGIAN",
+        "DIRECT"
+      ],
+      "passed": true,
+      "elapsed_s": 1.256045959002222,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.7157998339971527,
+          "metrics": {
+            "mono_err_l2": 0.0,
+            "al_err_l2": 0.0,
+            "direct_err_l2": 1.281e-18
+          },
+          "note": "mono:L2=0.00e+00 ; al:L2=0.00e+00 ; direct:L2=1.28e-18"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.5135173760063481,
+          "metrics": {
+            "mono_err_l2": 0.0,
+            "al_err_l2": 0.0,
+            "direct_err_l2": 1.061647e-18
+          },
+          "note": "mono:L2=0.00e+00 ; al:L2=0.00e+00 ; direct:L2=1.06e-18"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R04_poiseuille_unsteady_euler_gear_periodic",
+      "group": "G1_Mono_NS",
+      "title": "Poiseuille instationnaire p\u00e9riodique (EULER vs GEAR/BDF2)",
+      "source": "Run_Valide-CASES/validation_cas_4_poiseuille_instat",
+      "methods": [
+        "PERIODIC",
+        "EULER",
+        "GEAR"
+      ],
+      "passed": true,
+      "elapsed_s": 2.4119696670095436,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 1.2124072500009788,
+          "metrics": {
+            "euler_err_l2": 4.79379e-06,
+            "gear_err_l2": 2.74141e-06
+          },
+          "note": "euler:L2=4.79e-06 ; gear:L2=2.74e-06"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 1.1883170000073733,
+          "metrics": {
+            "euler_err_l2": 4.793787e-06,
+            "gear_err_l2": 2.741405e-06
+          },
+          "note": "euler:L2=4.79e-06 ; gear:L2=2.74e-06"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R05_poiseuille_var_visc_aal_mpi",
+      "group": "G1_Mono_NS",
+      "title": "Poiseuille viscosit\u00e9 exponentielle (AAL + MPI np=4)",
+      "source": "Run_Valide-CASES/validation_cas_5_poiseuille_visc_variable",
+      "methods": [
+        "viscosity_model=EXPONENTIAL",
+        "AAL",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 4.02298416600388,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 1.703878000000259,
+          "metrics": {
+            "u_max": 0.34336971797681587,
+            "div_max": 7.038290301943879e-11
+          },
+          "note": "u_max=0.3434, div=7.04e-11"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 2.297443249990465,
+          "metrics": {
+            "u_max": 0.343369718,
+            "div_max": 1.11577645e-10
+          },
+          "note": "u_max=0.3434, div=1.12e-10"
+        }
+      },
+      "parity_note": "Parit\u00e9 u_max: diff=2.32e-11",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R06_lid_cavity_ab2_picard_tvd",
+      "group": "G1_Mono_NS",
+      "title": "Cavit\u00e9 entra\u00een\u00e9e (AB2, PICARD, TVD_SUPERBEE)",
+      "source": "Run_Valide-CASES/validation_cas_8_cavite_entrainee",
+      "methods": [
+        "CENTERED",
+        "AB2",
+        "PICARD",
+        "TVD_SUPERBEE",
+        "MONOLITHIC"
+      ],
+      "passed": true,
+      "elapsed_s": 13.738706459000241,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 7.378114915991318,
+          "metrics": {
+            "ab2_u_max": 0.753796250208634,
+            "ab2_div_max": 3.8295278059763405e-10,
+            "tvd_u_max": 0.7540287452310358,
+            "tvd_div_max": 4.746831816504482e-10
+          },
+          "note": "ab2:um=0.754 ; tvd:um=0.754"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 6.329873041991959,
+          "metrics": {
+            "ab2_u_max": 0.7537962498451675,
+            "ab2_div_max": 3.82962329e-10,
+            "tvd_u_max": 0.7540287449054751,
+            "tvd_div_max": 4.74695949e-10
+          },
+          "note": "ab2:um=0.754 ; tvd:um=0.754"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R07_step_solvers_preconds",
+      "group": "G1_Mono_NS",
+      "title": "Marche descendante (POISEUILLE_STEP, GMRES, ILU0, SSOR, UPWIND)",
+      "source": "Run_Valide-CASES/validation_cas_9_marche_descendante",
+      "methods": [
+        "POISEUILLE_STEP",
+        "BOX_BRINKMAN",
+        "UPWIND",
+        "GMRES",
+        "ILU0",
+        "SSOR"
+      ],
+      "passed": true,
+      "elapsed_s": 46.80885908300115,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 21.440915917992243,
+          "metrics": {
+            "gmres_upw_u_max": 1.4841044401364756,
+            "gmres_upw_div_max": 8.490363967439407e-11,
+            "ilu0_u_max": 1.504568726314091,
+            "ilu0_div_max": 1.0187901104122766e-10,
+            "ssor_u_max": 1.504567833074769,
+            "ssor_div_max": 1.7717216582724404e-11
+          },
+          "note": "gmres_upw:um=1.484 ; ilu0:um=1.505 ; ssor:um=1.505"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 25.324091834001592,
+          "metrics": {
+            "gmres_upw_u_max": 1.4841044420331773,
+            "gmres_upw_div_max": 8.48993098e-11,
+            "ilu0_u_max": 1.5045686478922564,
+            "ilu0_div_max": 1.84802238e-06,
+            "ssor_u_max": 1.5045678299437537,
+            "ssor_div_max": 1.96299643e-11
+          },
+          "note": "gmres_upw:um=1.484 ; ilu0:um=1.505 ; ssor:um=1.505"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R08_cylinder_wake_brinkman",
+      "group": "G1_Mono_NS",
+      "title": "Sillage cylindre immerg\u00e9 Brinkman (CYLINDER + NEWTON)",
+      "source": "Run_Valide-CASES/validation_cas_10_sillage_cylindre",
+      "methods": [
+        "CYLINDER_BRINKMAN",
+        "NEWTON",
+        "GEAR"
+      ],
+      "passed": true,
+      "elapsed_s": 8.762119249993702,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 4.271187250007642,
+          "metrics": {
+            "u_max": 0.9883230573440405,
+            "u_in_cyl": 0.0,
+            "div_max": 0.04221540777112846
+          },
+          "note": "u_max=0.988, u_cyl=0.00e+00"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 4.470304832997499,
+          "metrics": {
+            "u_max": 0.988323057,
+            "u_in_cyl": 0.0,
+            "div_max": 0.0422154091
+          },
+          "note": "u_max=0.988, u_cyl=0.00e+00"
+        }
+      },
+      "parity_note": "Parit\u00e9 u_max: diff=3.44e-10",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R09_thermal_cavity_boussinesq",
+      "group": "G1_Mono_NS",
+      "title": "Cavit\u00e9 chauffage diff\u00e9rentiel (enable_energy + Boussinesq Ra=1e4)",
+      "source": "Run_Valide-CASES/validation_cas_11_cavite_chauffage_differentiel",
+      "methods": [
+        "enable_energy",
+        "BOUSSINESQ_THERMAL",
+        "fix_thermal_boussinesq_sign"
+      ],
+      "passed": true,
+      "elapsed_s": 25.876577290997375,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 12.518176333003794,
+          "metrics": {
+            "u_max": 27.665855778657882,
+            "T_min": -0.4908998373232037,
+            "T_max": 0.49089983734726805,
+            "T_l2": 0.2628927427042637
+          },
+          "note": "u_max=27.666, T=[-0.491,0.491]"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 13.340636833992903,
+          "metrics": {
+            "u_max": 27.665855809216485,
+            "T_min": -0.490899837,
+            "T_max": 0.490899837,
+            "T_l2": 0.2628927427089981
+          },
+          "note": "u_max=27.666, T=[-0.491,0.491]"
+        }
+      },
+      "parity_note": "Parit\u00e9 u_max: diff=1.10e-09",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R10_porous_darcy_brinkman_mpi",
+      "group": "G1_Mono_NS",
+      "title": "Convection poreuse Darcy-Brinkman (BOX poreux + MPI np=4)",
+      "source": "Run_Valide-CASES/validation_cas_12_convection_poreux_darcy_brinkman",
+      "methods": [
+        "BOX_POROUS",
+        "enable_energy",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 0.7637251660053153,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.39656716599711217,
+          "metrics": {
+            "u_max": 3.210149190523404e-06,
+            "T_min": -0.4843851968367127,
+            "T_max": 0.4843851987520386,
+            "T_l2": 0.2885341456065709
+          },
+          "note": "u_max=0.000, T=[-0.484,0.484]"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.35065854201093316,
+          "metrics": {
+            "u_max": 3.2101200698640357e-06,
+            "T_min": -0.484385197,
+            "T_max": 0.484385199,
+            "T_l2": 0.2885341455747687
+          },
+          "note": "u_max=0.000, T=[-0.484,0.484]"
+        }
+      },
+      "parity_note": "Parit\u00e9 T_l2: diff=3.18e-11",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R11a_young_laplace_vof_schemes",
+      "group": "G2_VOF_CVI",
+      "title": "Young-Laplace sans marqueurs (CIAM/PLIC, VOF_TVD, STANDARD_PROJECTION)",
+      "source": "Run_Valide-CASES/validation_cas_6_laplace_droplet",
+      "methods": [
+        "CIAM",
+        "PLIC",
+        "VOF_TVD",
+        "SUPERBEE",
+        "STANDARD_PROJECTION",
+        "diffusion_smoothing"
+      ],
+      "passed": true,
+      "elapsed_s": 4.106841000000713,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 2.1659953329944983,
+          "metrics": {
+            "ciam_plic_dp": 4.026569298964561,
+            "ciam_plic_u_sp": 0.003010788365083023,
+            "ciam_plic_vol_err": 1.5421521121368693e-05,
+            "tvd_sup_dp": 4.026575668164728,
+            "tvd_sup_u_sp": 0.0030258351478354493,
+            "tvd_sup_vol_err": 1.4351003751035812e-05,
+            "proj_wy_dp": 3.92589453292513,
+            "proj_wy_u_sp": 0.0030108761435291512,
+            "proj_wy_vol_err": 5.481099825713755e-11
+          },
+          "note": "ciam_plic:dP=4.027 ; tvd_sup:dP=4.027 ; proj_wy:dP=3.926"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 1.8890001239924459,
+          "metrics": {
+            "ciam_plic_dp": 4.026569297211947,
+            "ciam_plic_u_sp": 0.0030107883655528748,
+            "ciam_plic_vol_err": 1.5421532913769415e-05,
+            "tvd_sup_dp": 4.026575669617052,
+            "tvd_sup_u_sp": 0.003025835145308185,
+            "tvd_sup_vol_err": 1.4351019389368509e-05,
+            "proj_wy_dp": 3.9258945321791905,
+            "proj_wy_u_sp": 0.0030108761457886915,
+            "proj_wy_vol_err": 7.013294809194835e-11
+          },
+          "note": "ciam_plic:dP=4.027 ; tvd_sup:dP=4.027 ; proj_wy:dP=3.926"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R11b_young_laplace_cvi_markers_svof",
+      "group": "G2_VOF_CVI",
+      "title": "Young-Laplace CVI-Markers + SVOF (WY/PLIC + courbure marqueurs)",
+      "source": "Run_Valide-CASES/validation_cas_6_laplace_droplet + RUN_FC-WY-CVI-Marker",
+      "methods": [
+        "WEYMOUTH_YUE",
+        "PLIC",
+        "use_markers",
+        "CVI_RK2",
+        "marker_curvature",
+        "enable_svof_smoothing",
+        "MONOLITHIC"
+      ],
+      "passed": true,
+      "elapsed_s": 2.7667765829974087,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 1.5131595830025617,
+          "metrics": {
+            "dp": 4.066122083326757,
+            "u_sp": 3.593176909156206e-05,
+            "vol_err": 7.973187406542808e-14,
+            "kappa_med": 4.062057145,
+            "n_markers": 208.0
+          },
+          "note": "dP=4.066, kap=4.062, u_sp=3.59e-05"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 1.2012071670033038,
+          "metrics": {
+            "dp": 4.066122083026975,
+            "u_sp": 3.5931769113238096e-05,
+            "vol_err": 7.958343706583818e-12,
+            "kappa_med": 4.062057145,
+            "n_markers": 208.0
+          },
+          "note": "dP=4.066, kap=4.062, u_sp=3.59e-05"
+        }
+      },
+      "parity_note": "Parit\u00e9 dp: diff=7.37e-11",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R12a_vortex_reconstructions_limiters",
+      "group": "G2_VOF_CVI",
+      "title": "Vortex Rider-Kothe : SLIC, ELVIRA, LVIRA, HRIC, MUSCL, VAN_LEER",
+      "source": "Run_Valide-CASES/validation_cas_7_vortex_shear",
+      "methods": [
+        "VORTEX_ADVECTION",
+        "SLIC",
+        "ELVIRA",
+        "LVIRA",
+        "HRIC",
+        "MUSCL",
+        "VAN_LEER"
+      ],
+      "passed": true,
+      "elapsed_s": 72.65800462500192,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 30.41719329098123,
+          "metrics": {
+            "wy_slic_mass_err": 0.00014287290246284853,
+            "wy_slic_e1": 0.010307509535322223,
+            "wy_elvira_mass_err": 3.800894019535469e-05,
+            "wy_elvira_e1": 0.004925710001876798,
+            "ciam_lvira_mass_err": 0.04178121769823798,
+            "ciam_lvira_e1": 0.015118621874694683,
+            "tvd_hric_mass_err": 0.008177189284300147,
+            "tvd_hric_e1": 0.05000302546535462,
+            "tvd_muscl_mass_err": 0.0034640856133225113,
+            "tvd_muscl_e1": 0.0680077022759184,
+            "tvd_vanleer_mass_err": 0.0017066213155156103,
+            "tvd_vanleer_e1": 0.06980540469467574
+          },
+          "note": "wy_slic:E1=0.0103 ; wy_elvira:E1=0.0049 ; ciam_lvira:E1=0.0151 ; tvd_hric:E1=0.0500 ; tvd_muscl:E1=0.0680 ; tvd_vanleer:E1=0.0698"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 41.95229108397325,
+          "metrics": {
+            "wy_slic_mass_err": 0.0001428729541421108,
+            "wy_slic_e1": 0.010307509535344279,
+            "wy_elvira_mass_err": 3.800886784577636e-05,
+            "wy_elvira_e1": 0.004925710000452273,
+            "ciam_lvira_mass_err": 0.04178355027594325,
+            "ciam_lvira_e1": 0.01515468336343814,
+            "tvd_hric_mass_err": 0.00817718933295539,
+            "tvd_hric_e1": 0.05000302546780876,
+            "tvd_muscl_mass_err": 0.0034640856174469685,
+            "tvd_muscl_e1": 0.06800770227637158,
+            "tvd_vanleer_mass_err": 0.001706621442916394,
+            "tvd_vanleer_e1": 0.06980540469647434
+          },
+          "note": "wy_slic:E1=0.0103 ; wy_elvira:E1=0.0049 ; ciam_lvira:E1=0.0152 ; tvd_hric:E1=0.0500 ; tvd_muscl:E1=0.0680 ; tvd_vanleer:E1=0.0698"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R12b_vortex_cvi_markers_mpi_ablation",
+      "group": "G2_VOF_CVI",
+      "title": "Rider-Kothe CVI-Markers vs Bilin\u00e9aire + Parit\u00e9 MPI np=1 vs np=4",
+      "source": "Run_CASES/RUN_FC-WY-CVI-Marker + validation_cas_7_vortex_shear",
+      "methods": [
+        "CVI_RK2",
+        "BILINEAR_RK2",
+        "prune_and_reseed",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 14.091837667001528,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 7.459081708002486,
+          "metrics": {
+            "cvi_seq_mass_err": 6.886204463831679e-12,
+            "cvi_seq_e1": 0.0067419379840797196,
+            "cvi_mpi4_mass_err": 6.830363878271672e-12,
+            "cvi_mpi4_e1": 0.0067419379840859125,
+            "bil_seq_mass_err": 6.886204463831679e-12,
+            "bil_seq_e1": 0.0067419379840797196,
+            "mpi_max_diff": 2.3717916519672144e-11
+          },
+          "note": "cvi_seq:E1=0.0067 ; cvi_mpi4:E1=0.0067 ; bil_seq:E1=0.0067 ; MPI_diff=2.4e-11"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 6.480437793012243,
+          "metrics": {
+            "cvi_seq_mass_err": 2.1038470741874123e-12,
+            "cvi_seq_e1": 0.006741937982915639,
+            "cvi_mpi4_mass_err": 2.1008783341956147e-12,
+            "cvi_mpi4_e1": 0.006741937982915511,
+            "bil_seq_mass_err": 2.1038470741874123e-12,
+            "bil_seq_e1": 0.006741937982915639,
+            "mpi_max_diff": 9.999999960041972e-13
+          },
+          "note": "cvi_seq:E1=0.0067 ; cvi_mpi4:E1=0.0067 ; bil_seq:E1=0.0067 ; MPI_diff=1.0e-12"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R13_vsm_scalar_rotation_ablation_mpi",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Rotation pic conique : VSM_CVI vs VSM_BIL vs EUL_TVD/UPW + MPI np=4",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/01_cas_pic_conique_rotation_solide_vsm_cvi",
+      "methods": [
+        "SCALAR_ROTATION",
+        "VSM_CVI",
+        "VSM_BILINEAR",
+        "EULERIAN_TVD",
+        "EULERIAN_UPWIND",
+        "SOS",
+        "LIE",
+        "SUBQUADRANT_2X2",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 14.857807625012356,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 6.476241208001738,
+          "metrics": {
+            "vsm_cvi_seq_err_l2": 0.0014778598045213237,
+            "vsm_cvi_seq_peak_ratio": 0.9785566062993674,
+            "vsm_cvi_seq_mass_cons": 0.9999999999998421,
+            "vsm_cvi_mpi4_err_l2": 0.001477859804521368,
+            "vsm_cvi_mpi4_peak_ratio": 0.9785566062993669,
+            "vsm_cvi_mpi4_mass_cons": 0.9999999999997977,
+            "vsm_bil_err_l2": 0.0014778598045213237,
+            "vsm_bil_peak_ratio": 0.9785566062993674,
+            "vsm_bil_mass_cons": 0.9999999999998421,
+            "eul_tvd_err_l2": 0.03330224464883779,
+            "eul_tvd_peak_ratio": 0.48577256105011485,
+            "eul_tvd_mass_cons": 0.9999999999589682,
+            "eul_upw_err_l2": 0.06692745337131745,
+            "eul_upw_peak_ratio": 0.07620821783684657,
+            "eul_upw_mass_cons": 0.9996972685513489,
+            "vsm_lie_err_l2": 0.0014704055159248735,
+            "vsm_lie_peak_ratio": 0.97824739597618,
+            "vsm_lie_mass_cons": 1.0000000000000113,
+            "mpi_max_diff": 0.0
+          },
+          "note": "L2_CVI=1.48e-03<TVD=3.33e-02"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 8.285925624993979,
+          "metrics": {
+            "vsm_cvi_seq_err_l2": 0.0014778598045213777,
+            "vsm_cvi_seq_peak_ratio": 0.9785566062993685,
+            "vsm_cvi_seq_mass_cons": 0.9999999999998664,
+            "vsm_cvi_mpi4_err_l2": 0.0014778598045213295,
+            "vsm_cvi_mpi4_peak_ratio": 0.9785566062993677,
+            "vsm_cvi_mpi4_mass_cons": 0.9999999999998133,
+            "vsm_bil_err_l2": 0.0014778598045213777,
+            "vsm_bil_peak_ratio": 0.9785566062993685,
+            "vsm_bil_mass_cons": 0.9999999999998664,
+            "eul_tvd_err_l2": 0.03330224464883777,
+            "eul_tvd_peak_ratio": 0.4857725610501153,
+            "eul_tvd_mass_cons": 0.9999999999589682,
+            "eul_upw_err_l2": 0.06692745337131749,
+            "eul_upw_peak_ratio": 0.07620821783684582,
+            "eul_upw_mass_cons": 0.9996972685513362,
+            "vsm_lie_err_l2": 0.0014704055159246669,
+            "vsm_lie_peak_ratio": 0.9782473959761818,
+            "vsm_lie_mass_cons": 1.000000000000026,
+            "mpi_max_diff": 0.0
+          },
+          "note": "L2_CVI=1.48e-03<TVD=3.33e-02"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R14_fluvial_pollutant_vof_brinkman_jet",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Polluant fluvial VOF-CVI + Seuil Brinkman + JET_INLET + DISK (MPI np=4)",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/02_cas_polluant_fluvial_vof_brinkman_jet",
+      "methods": [
+        "scalar_transport",
+        "phase_confined",
+        "mask_obstacles",
+        "JET_INLET",
+        "DISK_SOURCE",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 79.34667133299808,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 37.560252082999796,
+          "metrics": {
+            "weir_vsm_mpi4_mass_water": 0.03125,
+            "weir_vsm_mpi4_air_leak": 0.0,
+            "weir_vsm_mpi4_solid_leak": 0.0,
+            "jet_vsm_mass_water": 0.0054567252015,
+            "jet_vsm_air_leak": 0.0,
+            "jet_vsm_solid_leak": 0.0
+          },
+          "note": "weir_vsm_mpi4:M=0.0312,leak=0 ; jet_vsm:M=0.0055,leak=0"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 41.757495042009396,
+          "metrics": {
+            "weir_vsm_mpi4_mass_water": 0.03125,
+            "weir_vsm_mpi4_air_leak": 0.0,
+            "weir_vsm_mpi4_solid_leak": 0.0,
+            "jet_vsm_mass_water": 0.0054567676739,
+            "jet_vsm_air_leak": 0.0,
+            "jet_vsm_solid_leak": 0.0
+          },
+          "note": "weir_vsm_mpi4:M=0.0312,leak=0 ; jet_vsm:M=0.0055,leak=0"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R15_sediment_rouse_krone_partheniades",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "S\u00e9dimentation Rouse 1D (VSM/TVD/COMBINED, Richardson-Zaki & Krone-Partheniades)",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/03_cas_sedimentation_rouse_1d_krone_partheniades",
+      "methods": [
+        "sediment",
+        "PARABOLIC_ROUSE",
+        "RICHARDSON_ZAKI",
+        "KRONE_PARTHENIADES",
+        "STRANG_VERTICAL",
+        "COMBINED"
+      ],
+      "passed": true,
+      "elapsed_s": 12.441240666012163,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 6.249194207994151,
+          "metrics": {
+            "rouse_vsm_mass_drift": 0.0,
+            "rouse_vsm_S_max": 0.022272614431,
+            "rouse_tvd_mass_drift": 0.0,
+            "rouse_tvd_S_max": 0.02227261489,
+            "rouse_comb_mass_drift": 0.0,
+            "rouse_comb_S_max": 0.022122112513,
+            "drop_rz_mass_drift": 0.0,
+            "drop_rz_S_max": 0.10821211715,
+            "erosion_kp_mass_drift": 0.13151906764,
+            "erosion_kp_S_max": 10.191053469,
+            "erosion_bed_deposited": 0.0,
+            "erosion_suspended": 0.43424046618
+          },
+          "note": "rouse_vsm:drift=0.0e+00 ; rouse_tvd:drift=0.0e+00 ; rouse_comb:drift=0.0e+00 ; drop_rz:drift=0.0e+00 ; erosion_kp:drift=1.3e-01"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 6.150545375989168,
+          "metrics": {
+            "rouse_vsm_mass_drift": 0.0,
+            "rouse_vsm_S_max": 0.022272614431,
+            "rouse_tvd_mass_drift": 0.0,
+            "rouse_tvd_S_max": 0.02227261489,
+            "rouse_comb_mass_drift": 0.0,
+            "rouse_comb_S_max": 0.022122112513,
+            "drop_rz_mass_drift": 0.0,
+            "drop_rz_S_max": 0.10821211715,
+            "erosion_kp_mass_drift": 0.13151906764,
+            "erosion_kp_S_max": 10.115963523,
+            "erosion_bed_deposited": 0.0,
+            "erosion_suspended": 0.43424046618
+          },
+          "note": "rouse_vsm:drift=0.0e+00 ; rouse_tvd:drift=0.0e+00 ; rouse_comb:drift=0.0e+00 ; drop_rz:drift=0.0e+00 ; erosion_kp:drift=1.3e-01"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R16_turbidity_lock_exchange_bouss_full_kd",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Courant de turbidit\u00e9 Lock-Exchange (BOUSSINESQ vs FULL_DENSITY + Krieger-Dougherty)",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/04_cas_courant_turbidite_lock_exchange",
+      "methods": [
+        "LOCK_EXCHANGE_LEFT",
+        "BOUSSINESQ",
+        "FULL_DENSITY",
+        "KRIEGER_DOUGHERTY",
+        "w_s0>0"
+      ],
+      "passed": true,
+      "elapsed_s": 73.66683966600976,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 37.073208123998484,
+          "metrics": {
+            "bouss_front_adv": 0.5499999999999998,
+            "bouss_mass_drift": 0.0,
+            "full_kd_front_adv": 1.5499999999999998,
+            "full_kd_mass_drift": 0.0,
+            "ws_settling_front_adv": 0.3500000000000001,
+            "ws_settling_mass_drift": 0.0
+          },
+          "note": "bouss:dx_front=0.55m ; full_kd:dx_front=1.55m ; ws_settling:dx_front=0.35m"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 36.5675401250046,
+          "metrics": {
+            "bouss_front_adv": 0.5499999999999998,
+            "bouss_mass_drift": 0.0,
+            "full_kd_front_adv": 1.5499999999999998,
+            "full_kd_mass_drift": 0.0,
+            "ws_settling_front_adv": 0.3500000000000001,
+            "ws_settling_mass_drift": 0.0
+          },
+          "note": "bouss:dx_front=0.55m ; full_kd:dx_front=1.55m ; ws_settling:dx_front=0.35m"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R17_turbidity_weir_vof_mpi",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Courant de turbidit\u00e9 sur seuil VOF-CVI + d\u00e9p\u00f4t lit (MPI np=4)",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/05_cas_courant_turbidite_seuil_vof_mpi",
+      "methods": [
+        "VOF_WY_CVI",
+        "sediment_VSM_CVI",
+        "deposit_on_obstacles",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 5.859187540991115,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 2.8279839169990737,
+          "metrics": {
+            "mass_drift": 2.5181327028839924e-11,
+            "air_leak": 0.0,
+            "solid_leak": 0.0,
+            "mass_deposited": 0.030099831394
+          },
+          "note": "drift=2.52e-11, dep=0.0301"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 3.020493374991929,
+          "metrics": {
+            "mass_drift": 2.5181327028839924e-11,
+            "air_leak": 0.0,
+            "solid_leak": 0.0,
+            "mass_deposited": 0.030099877665
+          },
+          "note": "drift=2.52e-11, dep=0.0301"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R18_turbulence_les_models_and_river",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Turbulence LES (WALE, VREMAN, SMAGORINSKY Van Driest/None) + Canal fluvial coupl\u00e9 MPI",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/06_cas_turbulence_les_wale_seuil_vof_transport",
+      "methods": [
+        "WALE",
+        "VREMAN",
+        "SMAGORINSKY",
+        "VAN_DRIEST",
+        "buoyancy_damping",
+        "QUADRATIC_CD",
+        "two_phase_water_only",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 28.84229816700099,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 14.234688665004796,
+          "metrics": {
+            "pois_wale_mut_max": 1.6816763579417628e-37,
+            "pois_wale_mut_wall": 1.6816763579417628e-37,
+            "pois_smag_vd_mut_max": 1.0736291705324944e-06,
+            "pois_smag_vd_mut_wall": 7.54725406321356e-09,
+            "pois_smag_none_mut_max": 0.00032807492293998743,
+            "pois_smag_none_mut_wall": 0.00032807492293939774,
+            "pois_vreman_mut_max": 6.686605310400305e-16,
+            "pois_vreman_mut_wall": 3.700851575602435e-16,
+            "river_wale_mpi4_mut_max": 0.7829935565047628,
+            "river_wale_mpi4_mut_wall": 0.0074324901959768284,
+            "river_phi_mass": 0.01875
+          },
+          "note": "pois_wale:mut_max=1.68e-37 ; pois_smag_vd:mut_max=1.07e-06 ; pois_smag_none:mut_max=3.28e-04 ; pois_vreman:mut_max=6.69e-16 ; river_wale_mpi4:mut_max=7.83e-01"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 14.500831710000057,
+          "metrics": {
+            "pois_wale_mut_max": 1.68654137e-37,
+            "pois_wale_mut_wall": 1.68654137e-37,
+            "pois_smag_vd_mut_max": 1.07362917e-06,
+            "pois_smag_vd_mut_wall": 7.54725406e-09,
+            "pois_smag_none_mut_max": 0.000328074923,
+            "pois_smag_none_mut_wall": 0.000328074923,
+            "pois_vreman_mut_max": 6.69423687e-16,
+            "pois_vreman_mut_wall": 3.70475213e-16,
+            "river_wale_mpi4_mut_max": 0.783115463,
+            "river_wale_mpi4_mut_wall": 0.00742554171,
+            "river_phi_mass": 0.01875
+          },
+          "note": "pois_wale:mut_max=1.69e-37 ; pois_smag_vd:mut_max=1.07e-06 ; pois_smag_none:mut_max=3.28e-04 ; pois_vreman:mut_max=6.69e-16 ; river_wale_mpi4:mut_max=7.83e-01"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R19_compressible_allmach_piston_bubble",
+      "group": "G4_AllMach_Compressible",
+      "title": "All-Mach compressible : Piston (LINEAR/NASG, MONO/C-AAL) & Bulle (IDEAL_GAS + CVI)",
+      "source": "Run_CASES/validation_cas_8_piston_compressible.md + validation_cas_9_compression_bulle.md",
+      "methods": [
+        "ALL_MACH",
+        "SSP_RK3_MOMENTUM",
+        "LINEAR_EOS",
+        "IDEAL_GAS_EOS",
+        "NASG_EOS",
+        "C-AAL",
+        "MONOLITHIC",
+        "BUBBLE_CVI"
+      ],
+      "passed": true,
+      "elapsed_s": 51.6554157089995,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 28.00150116601435,
+          "metrics": {
+            "piston_mono_lin_p_rel_err": 0.0025949997773579018,
+            "piston_mono_lin_rho_rel_err": 0.0025949995292983015,
+            "piston_caal_lin_p_rel_err": 0.0025949997250047565,
+            "piston_caal_lin_rho_rel_err": 0.0025949994769453428,
+            "piston_mono_nasg_p_rel_err": 0.0025940696770172084,
+            "piston_mono_nasg_rho_rel_err": 0.00259406942895772,
+            "bubble_mono_cvi_p_rel_err": 0.00010847462047279436,
+            "bubble_mono_cvi_rho_rel_err": 0.00010847437179528703
+          },
+          "note": "piston_mono_lin:errP=0.26% ; piston_caal_lin:errP=0.26% ; piston_mono_nasg:errP=0.26% ; bubble_mono_cvi:errP=0.01%"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 23.59495479000907,
+          "metrics": {
+            "piston_mono_lin_p_rel_err": 0.0025950000000001224,
+            "piston_mono_lin_rho_rel_err": 0.0025949994756023155,
+            "piston_caal_lin_p_rel_err": 0.0025950000000001224,
+            "piston_caal_lin_rho_rel_err": 0.0025949994756023155,
+            "piston_mono_nasg_p_rel_err": 0.0025940702360393903,
+            "piston_mono_nasg_rho_rel_err": 0.002594069009281024,
+            "bubble_mono_cvi_p_rel_err": 0.00010847776578381686,
+            "bubble_mono_cvi_rho_rel_err": 0.00010847262125221631
+          },
+          "note": "piston_mono_lin:errP=0.26% ; piston_caal_lin:errP=0.26% ; piston_mono_nasg:errP=0.26% ; bubble_mono_cvi:errP=0.01%"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    }
+  ]
+}
