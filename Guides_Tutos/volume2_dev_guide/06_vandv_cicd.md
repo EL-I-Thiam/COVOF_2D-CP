@@ -119,6 +119,14 @@ Les cas coûteux en temps de calcul sont regroupés et ordonnés par complexité
 
 Les études dédiées aux marqueurs lagrangiens sont centralisées dans `VALIDATION_TOTALE/Run_CASES/RUN_FC-WY-CVI-Marker/` (`01_cas_goutte_statique_young_laplace_cvi_markers.md` à `08_cas_flambement_jet_visqueux_cvi_markers.md`, avec miroir documentaire et script `verify_cvi_markers.py` dans `Guides_Tutos/Run_FC-WY-CVI-Marker/`).
 
+Les campagnes dédiées au **transport scalaire environnemental VSM-CVI, sédiments, courants de turbidité et turbulence LES** sont regroupées dans `VALIDATION_TOTALE/Run_CASES/RUN_VSM-CVI-Transport-Turbidite/` (6 campagnes totalisant **226 simulations** C++17 & Fortran 2018) :
+* `01_cas_pic_conique_rotation_solide_vsm_cvi` (62 runs — pic conique analytique Bessel–Struve, $Pe_h \gg 2$, FCT + FLIP) ;
+* `02_cas_polluant_fluvial_vof_brinkman_jet` (24 runs — buse `JET_INLET` & seuil Brinkman sous VOF-CVI, `air_leak == 0`, `sol_leak == 0`) ;
+* `03_cas_sedimentation_rouse_1d_krone_partheniades` (38 runs — chute $w_s$, Richardson–Zaki, Rouse 1D, Krone/Parthéniades) ;
+* `04_cas_courant_turbidite_lock_exchange` (36 runs — `BOUSSINESQ` vs `FULL_DENSITY`, `KRIEGER_DOUGHERTY`, dépôt au lit) ;
+* `05_cas_courant_turbidite_seuil_vof_mpi` (32 runs — couplage complet VOF-CVI + seuil Brinkman + sédiments en MPI `np=4`) ;
+* `06_cas_turbulence_les_wale_seuil_vof_transport` (34 runs — invariants `WALE`/`VREMAN`/`VAN_DRIEST`, Rouse turbulent, cylindre $Re=2000$ et seuil $Re=3.25\times 10^5$).
+
 ---
 
 ## 6.5 Protocole de Convergence de Maillage (MMS) et Vérification de Parité VTR
@@ -131,7 +139,7 @@ Un schéma centré MAC d'ordre 2 doit exhiber $p_{\text{obs}} \in [1{,}90 ; 2{,}
 
 Pour valider la **parité stricte C++17 $\leftrightarrow$ Fortran 2018** sur un cas diphasique complet, on compare en post-traitement :
 1. Les fichiers `<case_name>_history.csv` sur les 9 colonnes communes (`step`, `time`, `dt`, `center_of_mass_y`, `rise_velocity`, `bubble_volume`, `kinetic_energy`, `max_u`, `max_div`).
-2. Les tableaux CellData (`PhaseIndicator`, `PhaseIndicator_Smoothed`, `Pressure`, `Density`, `Viscosity`, `Divergence`, `Temperature`, `Curvature`, `Velocity`) des fichiers `<case_name>_p<rank>_<step:06d>.vtr` à l'aide de `pyvista` ou `vtk` en Python.
+2. Les tableaux CellData (`PhaseIndicator`, `PhaseIndicator_Smoothed`, `Pressure`, `Density`, `Viscosity`, `Divergence`, `Temperature`, `Curvature`, `Velocity`, ainsi que `Scalar_Phi`, `Scalar_S`, `TurbulentViscosity` lorsque activés) des fichiers `<case_name>_p<rank>_<step:06d>.vtr` à l'aide de `pyvista` ou `vtk` en Python.
 
 ---
 

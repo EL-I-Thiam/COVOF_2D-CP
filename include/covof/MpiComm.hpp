@@ -17,6 +17,12 @@ public:
     static void sync_cell_scalar(const Mesh2D& mesh, std::vector<double>& field);
 
     /**
+     * @brief Réduction additive des mailles fantômes vers l'intérieur aux 4 voisins cardinaux
+     *        (exactement adjoint de sync_cell_scalar, pour projection P2G conservative en MPI)
+     */
+    static void accumulate_cell_halo(const Mesh2D& mesh, std::vector<double>& field);
+
+    /**
      * @brief Échange les halos de la vitesse horizontale u (faces verticales)
      */
     static void sync_u(const Mesh2D& mesh, std::vector<double>& u);

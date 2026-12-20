@@ -99,7 +99,7 @@ Impose le vecteur vitesse $\mathbf{u} = (u_{\text{bc}}, v_{\text{bc}})^T$ sur la
 | `"UNIFORM"` (défaut) | Toutes | `u`, `v` | $u = u_{\text{bc}}, \; v = v_{\text{bc}}$ uniforme sur toute la face |
 | `"PARABOLIC"` | `left` | `u_mean` (C++), `u` (Fortran) | $u(y) = 6 \, u_{\text{mean}} \frac{y (L_y - y)}{L_y^2}$ (profil de Poiseuille établi, $\bar{u} = u_{\text{mean}}$) |
 | `"POISEUILLE_STEP"` | `left` | `u_mean`, `y_step` (C++) / `obs_y1` (Fortran) | $u(y) = 0$ si $y < y_{\text{step}}$ ; $u(y) = 6 \, u_{\text{mean}} \frac{(y - y_{\text{step}})(L_y - y)}{(L_y - y_{\text{step}})^2}$ si $y \ge y_{\text{step}}$ |
-| `"JET_INLET"` | `top` | `v`, `jet_center`, `jet_width` | Injecteur centré en $x_c$ sur $|x - x_c| \le W/2$ avec $v_{\text{in,eff}} = v_{\text{top}} \frac{W}{D_{\text{disc}}}$, $C_{\text{ghost}} = 0$ (Fluide 2), $u=0$ ; et **débit compensatoire d'évacuation du gaz** hors buse $v_{\text{out}} = -v_{\text{top}} \frac{W}{L_x - D_{\text{disc}}}$ assurant $\int_{\partial\Omega} \mathbf{u}\cdot\mathbf{n}\,ds = 0$ |
+| `"JET_INLET"` | `left`, `right`, `bottom`, `top` | `u`/`v`, `jet_center`, `jet_width` | Injecteur localisé centré en `jet_center` sur $|s - s_c| \le W/2$ ; sur `top`, débit compensatoire gazeux d'évacuation et $C=0$ (Fluide 2) ; généralisé aux 4 bords pour les rejets fluviaux (`phi_profile`, `S_profile` également en `"GAUSSIAN"` ou `"JET_INLET"`) |
 
 ### 2. Condition de Neumann (`"NEUMANN"`)
 
@@ -130,7 +130,7 @@ Relie la frontière Ouest à la frontière Est (`left` et `right` en `"PERIODIC"
 
 ### Conditions Thermiques (`T_type`, `T`)
 
-Indépendamment de la condition hydrodynamique, chaque bord supporte `T_type` :
+Indépendamment de la condition hydrodynamique, chaque bord supporte `T_type` (thermique), ainsi que **`phi_type` / `phi` / `phi_profile` / `phi_center` / `phi_width`** (polluant $\Phi$), **`S_type` / `S` / `S_profile` / `S_center` / `S_width`** (sédiments $S$) et **`water_height`** (hauteur d'eau imposée en entrée VOF si $\ge 0$) :
 
 | `T_type` | Équation Continue | Implémentation Fantôme (`apply_thermal_boundary_conditions`) |
 | :--- | :--- | :--- |
@@ -148,7 +148,7 @@ Lors de l'advection RK2-Heun (`advect_rk2`), les positions prédites $\mathbf{x}
 
 ## Modélisation Géométrique des Obstacles Immergés (`obstacles`)
 
-COVOF 2D représente les corps solides ou milieux poreux fixes par le tableau JSON `obstacles` (C++ supporte un nombre quelconque d'obstacles dans `std::vector<Obstacle>` ; Fortran lit le premier élément du tableau `"obstacles": [...]` via `json_get_obstacle`). Deux formes géométriques exactes sont implémentées :
+COVOF 2D représente les corps solides ou milieux poreux fixes par le tableau JSON `obstacles` (**C++17 et Fortran 2018 supportent désormais tous deux un nombre quelconque d'obstacles** dans `obstacles[]`). Deux formes géométriques exactes sont implémentées :
 
 ### 1. Obstacle Rectangulaire (`"BOX"`)
 

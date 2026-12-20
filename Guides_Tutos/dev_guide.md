@@ -18,47 +18,50 @@ Les deux branches fonctionnent exclusivement en **parallélisme distribué MPI p
 
 ### 1. Inventaire Complet de la Branche C++17 (`COVOF_2D-C++`)
 
-#### Fichiers d'En-tête (`include/covof/` — 15 fichiers `.hpp`)
+#### Fichiers d'En-tête (`include/covof/` — 17 fichiers `.hpp`)
 
 | Fichier `.hpp` | Classes / Structures / Enums Principaux | Responsabilité Logicielle |
 | :--- | :--- | :--- |
-| `Types.hpp` | `BCType`, `BoundaryCondition`, `Obstacle`, `DomainBC`, `FluidProperties`, `InitialConditionType`, `InitialConditionConfig`, `SolverOptions`, `OutputConfig`, `VofConfig` | Structures de paramètres typées et énumérations partagées. |
+| `Types.hpp` | `BCType`, `BoundaryCondition`, `Obstacle`, `DomainBC`, `FluidProperties`, `InitialConditionConfig`, `SolverOptions`, `OutputConfig`, `VofConfig`, `VsmConfig`, `ScalarRotationConfig`, `ScalarSourceConfig`, `ScalarTransportConfig`, `SedimentConfig`, `TurbulenceConfig` | Structures de paramètres typées et énumérations partagées (incluant P1–P4). |
 | `Config.hpp` | `Config` | Conteneur global des paramètres JSON, méthodes `load_from_json()` et `print()`. |
 | `EOS.hpp` | `EOS`, `EOS::Type` | Équations d'état (`INCOMPRESSIBLE`, `LINEAR`, `IDEAL_GAS`, `NASG`) : calcul pur de $\chi_T, \rho(p,T), T(e,\|\mathbf{u}\|^2), c_s$. |
 | `Mesh.hpp` | `Mesh2D` | Topologie cartésienne MPI (`dims`, `coords`, rangs cardinaux), métriques MAC et accesseurs `cell_idx`, `u_idx`, `v_idx`, `node_idx`, `xc`, `yc`, `xu`, `yv`. |
-| `Field.hpp` | `FlowFields` | Conteneur SoA (*Structure of Arrays*) de tous les champs MAC (`u`, `v`, `p`, `C`, `C_s`, `C_tilde`, `T`, `rho`, `mu`, `mu_node`, `kappa`, `F_sigma_*`, `chi_T`, `r_aal`, `energy`, `rho_e`, `marker_*`, `has_marker_*`). |
-| `MpiComm.hpp` | `MpiComm` | Primitives statiques MPI : échange de halos (`sync_cell_scalar`, `sync_u`, `sync_v`), CL hydrodynamiques/thermiques et réductions (`global_dot_product`, `global_norm2`, `global_max`, `global_sum`). |
+| `Field.hpp` | `FlowFields` | Conteneur SoA (*Structure of Arrays*) de tous les champs MAC (`u`, `v`, `p`, `C`, `C_s`, `C_tilde`, `T`, `rho`, `mu`, `mu_node`, `mu_t`, `mu_t_node`, `phi`, `S`, `bed_mass`, `obstacle_bed_mass`, `solid_mask`, `kappa`, `F_sigma_*`, `chi_T`, `r_aal`, `energy`, `rho_e`, `marker_*`). |
+| `MpiComm.hpp` | `MpiComm` | Primitives statiques MPI : échange de halos (`sync_cell_scalar`, `accumulate_cell_halo`, `sync_u`, `sync_v`), CL hydrodynamiques/thermiques et réductions (`global_*`). |
 | `CSRMatrix.hpp` | `CSRMatrix` | Matrice creuse locale CSR (`row_ptr`, `col_idx`, `values`, `diag`) et méthodes `set_from_triplets`, `matvec`, `solve_jacobi`. |
+| `VelocityInterpolator.hpp` | `VelocityInterpolator` | Utilitaire *header-only* factorisé d'interpolation MAC `cvi()`, `bilinear()` et `scalar_bilinear()` partagé entre `InterfaceMarkers` et `ScalarVsmSolver`. |
 | `InterfaceReconstruction.hpp` | `ReconstructionMethod`, `AdvectionMethod`, `TvdLimiter`, `InterfaceSegment`, `InterfaceReconstruction` | Découpe géométrique (`cut_box_area`, `compute_alpha`, `clip_segment_in_cell`), reconstructions (`SLIC`, `PLIC`, `LVIRA`, `ELVIRA`) et limiteurs TVD. |
 | `InterfaceMarkers.hpp` | `Marker`, `InterfaceMarkers` | Nuage de marqueurs lagrangiens non connectés : `init_from_vof`, `interpolate_velocity_cvi`, `interpolate_velocity_bilinear`, `advect_rk2`, `migrate_mpi`, `prune_and_reseed`, `compute_curvature_from_markers`, `write_vtk`. |
-| `InterfaceTracker.hpp` | `InterfaceTracker` | Orchestrateur diphasique VOF + Marqueurs : `set_initial_condition`, `advect` (`advect_tvd`, `advect_ciam`, `advect_weymouth_yue`), `smooth_svof_helmholtz`, `smooth_diffusion`, `update_physical_properties`, `compute_curvature_and_CSF`, `apply_marker_normals_to_segments`. |
-| `NavierStokesSolver.hpp` | `NavierStokesSolver` | Opérateur *matrix-free* `apply_system_matrix`, `assemble_rhs`, `compute_adaptative_r_al`, `update_pressure_al`, `solve_standard_projection`, `assemble_preconditioner_blocks`, `solve_energy`, `advect_ssp_rk3_momentum`, `solve_total_energy`, Brinkman. |
+| `InterfaceTracker.hpp` | `InterfaceTracker` | Orchestrateur diphasique VOF + Marqueurs + LES : `set_initial_condition`, `advect`, `smooth_svof_helmholtz`, `smooth_diffusion`, `update_physical_properties`, `update_turbulence_viscosity`, `compute_curvature_and_CSF`, `apply_marker_normals_to_segments`. |
+| `ScalarVsmSolver.hpp` | `VsmParticle`, `CombinedP2GDiagnostics`, `ScalarVsmSolver` | Solveur hybride VSM-CVI (P2G FCT conservatif, BiCGSTAB2 masqué, FLIP par recouvrement, confinement liquide/obstacles, `step`, `step_coupled`, `step_sediment`, `EULERIAN_TVD`/`UPWIND`). |
+| `NavierStokesSolver.hpp` | `NavierStokesSolver` | Opérateur *matrix-free* `apply_system_matrix`, `assemble_rhs`, `compute_adaptative_r_al`, `update_pressure_al`, `solve_standard_projection`, `assemble_preconditioner_blocks`, `solve_energy`, `advect_ssp_rk3_momentum`, `solve_total_energy`, Brinkman, Boussinesq thermique & sédimentaire. |
 | `Preconditioner.hpp` | `PreconditionerBase`, `JacobiPreconditioner`, `SSORPreconditioner`, `ILU0Preconditioner`, `BlockTriangularPreconditioner`, `CustomPreconditioner`, `PreconditionerFactory` | Hiérarchie polymorphe des préconditionneurs parallèles (incluant BT-SBP à complément de Schur). |
 | `LinearSolver.hpp` | `LinearSolverBase`, `BiCGSTAB2Solver`, `BiCGSTABSolver`, `CGSolver`, `GMRESSolver`, `MINRESSolver`, `DirectSolver`, `MumpsSolverBridge`, `PetscSolverBridge`, `HypreSolverBridge`, `SolverFactory` | Solveurs de Krylov *matrix-free*, solveur direct LAPACK `dgetrf`/`dgetrs` et passerelles d'extension. |
-| `VTKWriter.hpp` | `VTKWriter` | Export parallèle `.vtr`/`.pvtr` et écriture du fichier `<case_name>_history.csv`. |
-| `Simulation.hpp` | `Simulation` | Chef d'orchestre global : `init`, `run`, `compute_time_step`, `run_laplacian`, `run_laplacian_cas3_2`, `run_vortex_advection`, `export_poiseuille_*`. |
+| `VTKWriter.hpp` | `VTKWriter` | Export parallèle `.vtr`/`.pvtr` (`Scalar_Phi`, `Scalar_S`, `TurbulentViscosity`) et écriture du fichier `<case_name>_history.csv`. |
+| `Simulation.hpp` | `Simulation` | Chef d'orchestre global : `init`, `run`, `compute_time_step`, `run_laplacian`, `run_laplacian_cas3_2`, `run_vortex_advection`, `run_scalar_rotation`, `export_poiseuille_*`. |
 
-#### Fichiers Sources (`src/` — 13 fichiers `.cpp`)
+#### Fichiers Sources (`src/` — 14 fichiers `.cpp`)
 
 | Fichier `.cpp` | En-tête Associé | Rôle Algorithmique Principal |
 | :--- | :--- | :--- |
-| `Config.cpp` | `Config.hpp` | Analyseur JSON natif tolérant `//`, extraction de toutes les sections et `Config::print()`. |
+| `Config.cpp` | `Config.hpp` | Analyseur JSON natif tolérant `//`, extraction de toutes les sections (`vsm`, `scalar_*`, `sediment`, `turbulence`, `obstacles`) et `Config::print()`. |
 | `Mesh.cpp` | `Mesh.hpp` | Création de la topologie cartésienne `MPI_Cart_create`, calcul de `nx_local`, `ny_local`, `i_offset`, `j_offset` et détection des bords physiques. |
-| `MpiComm.cpp` | `MpiComm.hpp` | Échanges non bloquants en 2 passes (X puis Y) des halos scalaires/MAC, application des CL et `MPI_Allreduce`. |
+| `MpiComm.cpp` | `MpiComm.hpp` | Échanges non bloquants en 2 passes (X puis Y) des halos scalaires/MAC, `accumulate_cell_halo`, application des CL (`JET_INLET` 4 bords) et `MPI_Allreduce`. |
 | `CSRMatrix.cpp` | `CSRMatrix.hpp` | Construction CSR triée depuis triplets, SpMV local et solveur Jacobi. |
 | `Preconditioner.cpp` | `Preconditioner.hpp` | Mise à jour des diagonales/blocs CSR (`Fuu`, `Fvv`, `SchurLaplace`) et application MPI-parallèle (8 balayages SSOR sur $S$ avec projection globale à moyenne nulle + 4 sur $F_u, F_v$ dans `BlockTriangularPreconditioner`). |
 | `LinearSolver.cpp` | `LinearSolver.hpp` | Boucles de Krylov distribuées et factorisation LU directe via `dgetrf_`/`dgetrs_`. |
 | `InterfaceReconstruction.cpp` | `InterfaceReconstruction.hpp` | Algorithme Sutherland-Hodgman + Shoelace, bisection `compute_alpha`, segment clipping et schémas SLIC/PLIC/ELVIRA/LVIRA. |
 | `InterfaceMarkers.cpp` | `InterfaceMarkers.hpp` | CVI Variante B exacte, advection RK2-Heun avec routage MPI 4 passes, migration 2 passes, élagage par sous-octants, régression parabolique $(\tau, \eta)$ avec halo $2.5 h$, export VTK PolyData. |
-| `InterfaceTracker.cpp` | `InterfaceTracker.hpp` | Conditions initiales (avec sous-échantillonnage $16\times 16$ si marqueurs/ellipse), lissage Helmholtz SVOF, lissage diffusif, Weymouth-Yue / CIAM / TVD, couplage marqueurs-CSF. |
-| `NavierStokesSolver.cpp` | `NavierStokesSolver.hpp` | Pochoirs MAC complets (BDF2, Picard/AB2/Newton, viscosité nodale $\mu_{\text{node}}$, AL/AAL/C-AAL, Monolithique, Brinkman, Projection, SSP-RK3, Énergie). |
-| `VTKWriter.cpp` | `VTKWriter.hpp` | Écriture autonome `.vtr`, assemblage `.pvtr` sur rang 0 et calcul des 9 métriques de `_history.csv`. |
-| `Simulation.cpp` | `Simulation.hpp` | Boucle temporelle principale, pas adaptatif CFL+capillaire, modes analytiques Laplacien, Poiseuille et Vortex. |
+| `InterfaceTracker.cpp` | `InterfaceTracker.hpp` | Conditions initiales, lissage Helmholtz SVOF, lissage diffusif, Weymouth-Yue / CIAM / TVD, `update_physical_properties` (`FULL_DENSITY`, `KRIEGER_DOUGHERTY`), `update_turbulence_viscosity` (LES). |
+| `ScalarVsmSolver.cpp` | `ScalarVsmSolver.hpp` | Advection RK2-CVI/Q1, migration MPI 2 passes, confinement liquide/solide, P2G conservatif FCT (`0.125`), BiCGSTAB2 masqué harmonique, FLIP par recouvrement, chute $w_s$ + Krone/Parthéniades. |
+| `NavierStokesSolver.cpp` | `NavierStokesSolver.hpp` | Pochoirs MAC complets (BDF2, Picard/AB2/Newton, second anneau `TVD_SUPERBEE` MPI, $\mu_{\text{eff}} = \mu_{\text{lam}}+\mu_t$, AL/AAL/C-AAL, Monolithique, Brinkman, Projection, SSP-RK3, Énergie $k_{\text{eff}}$). |
+| `VTKWriter.cpp` | `VTKWriter.hpp` | Écriture autonome `.vtr`, assemblage `.pvtr` sur rang 0 et calcul des métriques de `_history.csv`. |
+| `Simulation.cpp` | `Simulation.hpp` | Boucle temporelle principale (couplage VOF + LES + NS + $\Phi$ + $S$), pas adaptatif (`dt_cfl`, `dt_sigma`, `dt_buoy`), modes analytiques (`SCALAR_ROTATION`, `VORTEX_ADVECTION`...), diagnostics CSV. |
 | `main.cpp` | `Simulation.hpp` | Analyse CLI (`--help`), initialisation/clôture MPI et capture des exceptions C++. |
 
-*(Note : `EOS.hpp`, `Field.hpp` et `Types.hpp` sont *header-only* et ne nécessitent pas de `.cpp` dédié.)*
+*(Note : `EOS.hpp`, `Field.hpp`, `Types.hpp` et `VelocityInterpolator.hpp` sont *header-only* et ne nécessitent pas de `.cpp` dédié.)*
 
-### 2. Inventaire Complet de la Branche Fortran 2018 (`COVOF_2D-FORTRAN/src/` — 16 fichiers `.f90`)
+### 2. Inventaire Complet de la Branche Fortran 2018 (`COVOF_2D-FORTRAN/src/` — 17 fichiers `.f90`)
 
 | Fichier `.f90` (Ordre CMake) | Nom du Module / Programme | Équivalent C++ Direct | Responsabilité Principale |
 | :--- | :--- | :--- | :--- |
@@ -72,7 +75,8 @@ Les deux branches fonctionnent exclusivement en **parallélisme distribué MPI p
 | `module_mpi_comm.f90` | `module_mpi_comm` | `MpiComm.hpp` + `MpiComm.cpp` | Échanges `exchange_halos_scalar` / `sync_*`, `apply_velocity_bc`, `apply_thermal_bc`, `apply_vof_bc`, réductions globales. |
 | `module_interface_reconstruction.f90` | `module_interface_reconstruction` | `InterfaceReconstruction.*` | Type `interface_segment_t`, `cut_box_area`, `compute_alpha`, `clip_segment_in_cell`, SLIC/PLIC/ELVIRA/LVIRA, limiteurs TVD. |
 | `module_markers.f90` | `module_markers` | `InterfaceMarkers.*` | Types `marker_t`, `marker_cloud_t`, `interpolate_velocity_cvi`, `advect_markers_rk2`, `migrate_markers_mpi`, `prune_and_reseed_markers`, `compute_curvature_from_markers`, `write_markers_vtk`. |
-| `module_interface_vof.f90` | `module_interface_vof` | `InterfaceTracker.*` | Type `interface_vof_t`, `global_marker_cloud`, `set_initial_conditions`, `advect_vof`, `smooth_svof_helmholtz`, `update_physical_properties`, `compute_curvature_and_csf`. |
+| `module_interface_vof.f90` | `module_interface_vof` | `InterfaceTracker.*` | Type `interface_vof_t`, `global_marker_cloud`, `set_initial_conditions`, `advect_vof`, `smooth_svof_helmholtz`, `update_physical_properties`, `update_turbulence_viscosity`, `compute_curvature_and_csf`. |
+| `module_scalar_vsm.f90` | `module_scalar_vsm` | `ScalarVsmSolver.*` | Type `scalar_vsm_solver_t`, `vsm_init_particles`, `vsm_advect_rk2`, `vsm_migrate_mpi`, `finalize_conservative_p2g`, `apply_conservative_overlap_flip`, `vsm_solve_diffusion_coupled`, `vsm_step`, `vsm_step_coupled`, `vsm_step_sediment`. |
 | `module_navier_stokes.f90` | `module_navier_stokes` | `NavierStokesSolver.*` | Type `navier_stokes_t` (stencils `schur_a*`, `u_a*`, `v_a*` intégrés), `ns_apply_system_matrix`, `ns_assemble_rhs`, `ns_compute_adaptative_r_al`, `ns_update_pressure_al`, `ns_solve_energy`, `ns_advect_ssp_rk3_momentum`, `ns_solve_total_energy`. |
 | `module_linear_solvers.f90` | `module_linear_solvers` | `LinearSolver.*` + `Preconditioner.*` | `apply_preconditioner` (`JACOBI`, `SSOR`, `ILU0`, `BLOCK_TRIANGULAR`, `CUSTOM`), `solve_bicgstab2`, `solve_bicgstab`, `solve_cg`, `solve_gmres`, `solve_minres`, `solve_direct`. |
 | `module_vtk_writer.f90` | `module_vtk_writer` | `VTKWriter.*` | Type `vtk_writer_t`, écriture `.vtr`/`.pvtr` et `_history.csv` (11 colonnes incluant `avg_rho_gas`, `avg_p_gas`). |
@@ -141,7 +145,7 @@ Lors de chaque itération $t^n \to t^{n+1} = t^n + \Delta t$ en mode `NAVIER_STO
 ```text
 +------------------------------------------------------------------------+
 | 0. Calcul du Pas de Temps & Sauvegarde Temporelle                      |
-| - compute_time_step() : min(config.dt, dt_cfl, dt_sigma)               |
+| - compute_time_step() : min(config.dt, dt_cfl(+w_s0), dt_sigma, dt_buoy)|
 | - Décalage états : (u_nm1, v_nm1) <- (u_old, v_old) <- (u, v, p, T...) |
 +------------------------------------------------------------------------+
                                     |
@@ -173,6 +177,13 @@ Lors de chaque itération $t^n \to t^{n+1} = t^n + \Delta t$ en mode `NAVIER_STO
                                     |
                                     v
 +------------------------------------------------------------------------+
+| 2.5 Turbulence Sous-Maille LES (si turbulence.enabled)                 |
+| - tracker.update_turbulence_viscosity() -> mu_t, mu_t_node             |
+| - Ajout à mu et mu_node (conservation de mu_lam dans les obstacles)    |
++------------------------------------------------------------------------+
+                                    |
+                                    v
++------------------------------------------------------------------------+
 | 3. Pénalité AAL/C-AAL & Assemblage du Préconditionneur                 |
 | - Si AL/AAL/C-AAL : compute_adaptative_r_al(fields, dt)                |
 | - assemble_preconditioner_blocks(fields, dt) + precond->update()       |
@@ -189,12 +200,15 @@ Lors de chaque itération $t^n \to t^{n+1} = t^n + \Delta t$ en mode `NAVIER_STO
                                     |
                                     v
 +------------------------------------------------------------------------+
-| 5. Propriétés Barotropes, Énergie & Diagnostics                        |
+| 5. Propriétés Barotropes, Énergie, Scalaires (P2/P3) & Diagnostics     |
 | - Si compressible && two_phase : update_physical_properties() (rho(p)) |
 | - Si compressible && enable_energy : solve_total_energy()              |
-|   Sinon si enable_energy : solve_energy() (Boussinesq)                 |
-| - Calcul global_max_u, global_max_div, global_du_max, nu_mean          |
-| - Écriture _history.csv, .vtr/.pvtr et _markers_*.vtk selon intervalles|
+|   Sinon si enable_energy : solve_energy() (k_eff & Boussinesq)         |
+| - Si scalar_transport.enabled : scalar_vsm_solver.step_coupled() -> phi|
+| - Si sediment.enabled : sediment_vsm_solver.step_sediment() -> S, M_bed|
+|   (et si FULL_DENSITY : rafraîchissement rho(C, S))                    |
+| - Calcul global_max_u, global_max_div, nu_mean                         |
+| - Écriture _history.csv, scalar_plume/sediment_diagnostics.csv, .pvtr  |
 +------------------------------------------------------------------------+
 ```
 # Parité Duale C++17 / Fortran 2018 et Spécification d'Interopérabilité
@@ -674,9 +688,47 @@ Notice sur les conventions de signes : dans `InterfaceReconstruction`, les segme
 - **Localisation :**
   - C++17 : `COVOF_2D-C++/src/Preconditioner.cpp` $\rightarrow$ `BlockTriangularPreconditioner::update` (l. 265–294) et `apply` (l. 296–424), avec assemblage dans `NavierStokesSolver::assemble_preconditioner_blocks`.
   - Fortran 2018 : `COVOF_2D-FORTRAN/src/module_navier_stokes.f90` $\rightarrow$ `ns_assemble_preconditioner_blocks` (l. 1262–1589) et `module_linear_solvers.f90` $\rightarrow$ `apply_preconditioner` (l. 48–318).
+
+---
+
+## 4.8. Transport Scalaire Hybride VSM-CVI, FCT & FLIP Conservatif (Paliers P1–P2)
+
+### 4.8.1. Projection P2G FCT et Rétroprojection FLIP par Recouvrement
+
+Pour chaque particule volumique $\mathcal{P}_m$ de boîte $[x_m - w_{x,m}/2, x_m + w_{x,m}/2] \times [y_m - w_{y,m}/2, y_m + w_{y,m}/2]$, le recouvrement géométrique $\delta V'_{m,(i,j)} = |\mathcal{B}_m \cap \Omega_{i,j}|$ est accumulé sur le stencil $3\times 3$ puis réduit sur les rangs MPI via `MpiComm::accumulate_cell_halo` :
+
+$$\Phi^*_{i,j} = \frac{\sum_m \varphi_m^n\,\delta V'_{m,(i,j)}}{\Delta x \Delta y} \quad (\text{sur cellules intérieures conservatives}), \qquad \tilde{\Phi}_{i,j} = \frac{\sum_m \varphi_m^n\,\delta V'_{m,(i,j)}}{\sum_m \delta V'_{m,(i,j)}}$$
+
+Un filtre FCT Jacobi borné à `0.125 * cap_sum` sur les 8 voisins actifs résorbe les sur-oscillations dans $[\min_{3\times 3}\tilde{\Phi}, \max_{3\times 3}\tilde{\Phi}]$ jusqu'à convergence globale (`loc_moved <= 1e-30`). Après résolution de l'étape de diffusion eulérienne (`BiCGSTAB2-Jacobi`, `tol = 1e-13`, redémarrage sur `|rho_old| <= 1e-300` ou `|omega| <= 1e-300`), `apply_conservative_overlap_flip` transfère exactement la variation de masse cellulaire $(\Phi^{n+1}_{i,j} - \Phi^*_{i,j})\Delta x \Delta y$ aux particules au prorata des recouvrements $\delta V'_{m,(i,j)}$.
+
+### 4.8.2. Localisation dans le Code Source
+
+- **C++17 :**
+  - `COVOF_2D-C++/include/covof/VelocityInterpolator.hpp` : `cvi`, `bilinear`, `scalar_bilinear`.
+  - `COVOF_2D-C++/src/ScalarVsmSolver.cpp` : `accumulate_p2g_overlaps`, `finalize_conservative_p2g`, `apply_conservative_overlap_flip`, `confine_air_particles_to_liquid`, `redistribute_drying_air_cells`, `step`, `step_coupled`, `solve_diffusion_coupled`, `solve_eulerian_ade_coupled`.
+  - `COVOF_2D-C++/src/MpiComm.cpp` : `accumulate_cell_halo`, `sync_cell_scalar`.
+- **Fortran 2018 :** `COVOF_2D-FORTRAN/src/module_scalar_vsm.f90` et `module_mpi_comm.f90` (routines miroirs exactes).
+
+---
+
+## 4.9. Transport Sédimentaire $w_s$, Flux au Lit et Flottabilité (Palier P3)
+
+- **Équations discrètes :**
+  - Splitting recommandé **`STRANG_VERTICAL`** : advection 2D sur $\mathbf{u}$ $\to$ demi-pas vertical conservatif 1D TVD ($w_s(S) = w_{s,0}$ ou Richardson-Zaki) + lois de Krone/Parthéniades ($D_b, E_b$, mise à jour `bed_mass` / `obstacle_bed_mass`) $\to$ diffusion Crank-Nicolson masquée $\to$ second demi-pas vertical + lit $\to$ `redistribute_drying_air_cells` $\to$ FLIP conservatif.
+  - Flottabilité dans `NavierStokesSolver` / `InterfaceTracker` : terme Boussinesq sédimentaire $C_v \rho_1 \beta_S (S_v - S_{\text{ref}}) g_y \Delta V$ (`BOUSSINESQ`) ou masse volumique complète $\rho(C, S)$ (`FULL_DENSITY`) + rhéologie `KRIEGER_DOUGHERTY`.
+- **Localisation :** `ScalarVsmSolver.cpp` (`solve_vertical_settling_and_bed`, `step_sediment`), `InterfaceTracker.cpp` (`update_physical_properties`), `NavierStokesSolver.cpp` (`assemble_rhs`, second anneau TVD `exchange_tvd_vel_second_ring`) et équivalents Fortran (`module_scalar_vsm.f90`, `module_interface_vof.f90`, `module_navier_stokes.f90`).
+
+---
+
+## 4.10. Fermetures LES sur Grille MAC et Diffusivité Harmonique (Palier P4)
+
+- **Équations discrètes :** Calcul du tenseur $\nabla\mathbf{u}$ au centre MAC ($g_{11}, g_{22}$ aux centres ; $g_{12}, g_{21}$ moyennés sur les 4 coins), puis évaluation de $\nu_t$ (`SMAGORINSKY`, `WALE` avec $S^d_{33}$, `VREMAN`, `PARABOLIC_ROUSE`), masquage nul dans `solid_mask /= 0` et l'air (`two_phase_water_only`), amortissement Munk-Anderson $(1 + 10\max(0, Ri_g))^{-1/4}$. Les diffusivités effectives $\Gamma_{\text{eff}} = \Gamma_0 + \mu_t/(\rho \text{Sc}_t)$ et $k_{\text{eff}} = k_{\text{th}} + C_p \mu_t/\text{Pr}_t$ sont évaluées aux faces par moyenne harmonique $2\Gamma_L\Gamma_R / (\Gamma_L + \Gamma_R)$.
+- **Localisation :**
+  - C++17 : `InterfaceTracker::update_turbulence_viscosity` (`InterfaceTracker.cpp`), `laminar_mu_cell` + `solve_energy` (`NavierStokesSolver.cpp`), `build_effective_diffusivity` (`ScalarVsmSolver.cpp`).
+  - Fortran 2018 : `module_interface_vof.f90`, `module_navier_stokes.f90`, `module_scalar_vsm.f90`.
 # Référence Exhaustive de l'API Interne
 
-Ce chapitre documente de manière exhaustive les interfaces logicielles internes réellement définies dans les **15 fichiers d'en-tête C++17** (`COVOF_2D-C++/include/covof/*.hpp`) et les **16 fichiers sources Fortran 2018** (`COVOF_2D-FORTRAN/src/*.f90`).
+Ce chapitre documente de manière exhaustive les interfaces logicielles internes réellement définies dans les **17 fichiers d'en-tête C++17** (`COVOF_2D-C++/include/covof/*.hpp`) et les **17 fichiers sources Fortran 2018** (`COVOF_2D-FORTRAN/src/*.f90`).
 
 ---
 
@@ -688,7 +740,7 @@ Ce chapitre documente de manière exhaustive les interfaces logicielles internes
   - `enum class BCType { DIRICHLET, NEUMANN, FREE_SLIP, PERIODIC };`
   - `enum class InitialConditionType { SINGLE_PHASE, DROPLET, BUBBLE, CYLINDER, DAM_BREAK, SHEAR_LAYER, LIQUID_SHEET, VISCOUS_JET, RAYLEIGH_TAYLOR, VORTEX_SHEAR };`
 - **Structures :**
-  - `BoundaryCondition` : `type`, `u_val`, `v_val`, `profile`, `u_mean`, `y_step`, `jet_width`, `jet_center`, `T_type`, `T_val`.
+  - `BoundaryCondition` : `type`, `u_val`, `v_val`, `profile`, `u_mean`, `y_step`, `jet_width`, `jet_center`, `T_type`, `T_val`, `phi_type`, `phi_val`, `phi_profile`, `phi_center`, `phi_width`, `water_height`, `S_type`, `S_val`, `S_profile`, `S_center`, `S_width`.
   - `Obstacle` : `type` (`"BOX"`/`"CYLINDER"`), `x0`, `y0`, `x1`, `y1`, `xc`, `yc`, `radius`, `permeability`.
   - `DomainBC` : `left`, `right`, `bottom`, `top` (`BoundaryCondition`).
   - `FluidProperties` : `rho`, `mu`, `Cp`, `k_thermal`, `beta`, `eos`, `chi_T`, `gamma`, `r_gas`, `cv`, `p_inf`, `b_nasg`, `q_nasg`.
@@ -696,6 +748,7 @@ Ce chapitre documente de manière exhaustive les interfaces logicielles internes
   - `SolverOptions` : `type`, `linear_solver`, `tol`, `max_iter`, `r_al`, `adaptative_al`, `k_aal`, `uzawa_tol`, `l0_ref`, `t0_ref`, `u0_ref`, `p0_ref`, `uzawa_iter`, `use_precond`, `precond_type`.
   - `OutputConfig` : `output_dir`, `case_name`, `vtk_interval`, `log_interval`, `write_csv_history`.
   - `VofConfig` : `reconstruction_method`, `advection_method`, `tvd_limiter`, `cfl_vof`, `use_markers`, `markers_per_cell`, `marker_advection_scheme`, `marker_curvature`, `marker_normals_plic`, `marker_max_per_cell`, `write_markers_vtk`.
+  - `VsmConfig`, `ScalarRotationConfig`, `ScalarSourceConfig`, `ScalarTransportConfig`, `SedimentConfig`, `TurbulenceConfig` : configurations dédiées aux Paliers P1–P4 (VSM-CVI, rotation scalaire, rejet polluant $\Phi$, sédiments $S$, turbulence LES).
 
 ### 5.1.2. `Config.hpp` — Classe `Config`
 
@@ -727,12 +780,13 @@ Encapsule la géométrie et la décomposition MPI 2D :
 ### 5.1.5. `Field.hpp` — Classe `FlowFields` (*Header-Only*)
 
 Conteneur SoA (`std::vector<double>` / `std::vector<uint8_t>`) de l'ensemble des champs discrets :
-- `u`, `v`, `p`, `C`, `T`, `rho`, `rho_u`, `rho_v`, `mu`, `mu_node`, `kappa`, `norm_x`, `norm_y`, `F_sigma_x`, `F_sigma_y`, `div_u`, `r_aal`, `chi_T`, `p_old`, `T_old`, `u_old`, `v_old`, `u_nm1`, `v_nm1`, `rho_old`, `rho_u_old`, `rho_v_old`, `rho_u_nm1`, `rho_v_nm1`, `C_s`, `has_nm1` (`bool`), `energy`, `rho_e`, `rhou_star`, `rhov_star`, `rhoe_star`, `C_tilde`, `marker_nx`, `marker_ny`, `marker_kappa`, `has_marker_normal`, `has_marker_kappa`.
+- `u`, `v`, `p`, `C`, `T`, `rho`, `rho_u`, `rho_v`, `mu`, `mu_node`, `kappa`, `norm_x`, `norm_y`, `F_sigma_x`, `F_sigma_y`, `div_u`, `r_aal`, `chi_T`, `p_old`, `T_old`, `u_old`, `v_old`, `u_nm1`, `v_nm1`, `rho_old`, `rho_u_old`, `rho_v_old`, `rho_u_nm1`, `rho_v_nm1`, `C_s`, `has_nm1` (`bool`), `energy`, `rho_e`, `rhou_star`, `rhov_star`, `rhoe_star`, `C_tilde`, `marker_nx`, `marker_ny`, `marker_kappa`, `has_marker_normal`, `has_marker_kappa`, `phi_exact`, `phi_err`, `solid_mask`, `phi`, `scalar_active`, `S`, `bed_mass`, `obstacle_bed_mass`, `mu_t`, `mu_t_node`.
 - `void allocate(const Mesh2D& mesh);`
 
 ### 5.1.6. `MpiComm.hpp` — Classe `MpiComm` (Méthodes Statiques)
 
 - `static void sync_cell_scalar(const Mesh2D& mesh, std::vector<double>& field);`
+- `static void accumulate_cell_halo(const Mesh2D& mesh, std::vector<double>& field);`
 - `static void sync_u(const Mesh2D& mesh, std::vector<double>& u);`
 - `static void sync_v(const Mesh2D& mesh, std::vector<double>& v);`
 - `static void apply_boundary_conditions(const Mesh2D& mesh, const DomainBC& bc, FlowFields& fields, bool homogeneous = false);`
@@ -768,7 +822,13 @@ Conteneur SoA (`std::vector<double>` / `std::vector<uint8_t>`) de l'ensemble des
 ### 5.1.10. `InterfaceTracker.hpp` — Classe `InterfaceTracker`
 
 - **Membres :** `fluid1`, `fluid2`, `sigma`, `vof_cfg`, `interface_segments`, `markers` (`InterfaceMarkers`), `step_count`, `bc`, indicateurs SVOF/diffusion/compressible.
-- **Méthodes :** `init(const Config& cfg)`, `smooth_svof_helmholtz`, `smooth_diffusion`, `set_initial_condition`, `advect`, `advect_tvd`, `advect_ciam`, `advect_weymouth_yue`, `update_physical_properties`, `compute_curvature_and_CSF`, `apply_marker_normals_to_segments`.
+- **Méthodes :** `init(const Config& cfg)`, `smooth_svof_helmholtz`, `smooth_diffusion`, `set_initial_condition`, `advect`, `advect_tvd`, `advect_ciam`, `advect_weymouth_yue`, `update_physical_properties`, `update_turbulence_viscosity`, `compute_curvature_and_CSF`, `apply_marker_normals_to_segments`.
+
+### 5.1.10b. `VelocityInterpolator.hpp` & `ScalarVsmSolver.hpp` — Transport Scalaire Hybride & Sédiments
+
+- **`VelocityInterpolator` (`VelocityInterpolator.hpp`) :** méthodes statiques `cvi(...)`, `bilinear(...)`, `scalar_bilinear(...)`.
+- **`struct VsmParticle` :** `x`, `y`, `phi`, `wx`, `wy`, `cell_i`, `cell_j`, `active`.
+- **`class ScalarVsmSolver` :** `init_particles`, `init_particles_from_field`, `advect_rk2`, `migrate_mpi`, `project_to_grid`, `update_particles_flip`, `prune_and_reseed`, `solve_diffusion`, `solve_eulerian_ade`, `step`, `compute_active_mask`, `solve_diffusion_coupled`, `solve_eulerian_ade_coupled`, `step_coupled`, `solve_vertical_settling_and_bed`, `step_sediment`, `write_vtk`.
 
 ### 5.1.11. `NavierStokesSolver.hpp` — Classe `NavierStokesSolver`
 
@@ -785,11 +845,11 @@ Conteneur SoA (`std::vector<double>` / `std::vector<uint8_t>`) de l'ensemble des
 ### 5.1.13. `VTKWriter.hpp` & `Simulation.hpp`
 
 - **`VTKWriter` :** `init(mesh, out_dir, name)`, `write_step(mesh, fields, step, time)`, `write_diagnostics(mesh, fields, step, time, dt)`, `finalize()`.
-- **`Simulation` :** possède `config`, `mesh`, `fields`, `tracker`, `ns_solver`, `precond` (`unique_ptr`), `linear_solver` (`unique_ptr`), `vtk_writer`. Méthodes : `init`, `run`, `run_laplacian`, `run_laplacian_cas3_2`, `export_poiseuille_results`, `export_poiseuille_unsteady_results`, `run_vortex_advection`, `compute_time_step`.
+- **`Simulation` :** possède `config`, `mesh`, `fields`, `tracker`, `ns_solver`, `scalar_vsm_solver`, `sediment_vsm_solver`, `precond` (`unique_ptr`), `linear_solver` (`unique_ptr`), `vtk_writer`. Méthodes : `init`, `run`, `run_laplacian`, `run_laplacian_cas3_2`, `export_poiseuille_results`, `export_poiseuille_unsteady_results`, `run_vortex_advection`, `run_scalar_rotation`, `compute_time_step`.
 
 ---
 
-## 5.2. Référence Complète de l'API Fortran 2018 (16 Fichiers `.f90`)
+## 5.2. Référence Complète de l'API Fortran 2018 (17 Fichiers `.f90`)
 
 1. **`module_precision.f90` :** Exporte `dp = selected_real_kind(15, 307)`, `sp`, `i4`, `ip`, `i8`.
 2. **`module_constants.f90` :** Exporte `PI`, `EPS_SMALL`, `PERMEABILITY_SOLID_DEFAULT`, `BC_*` (`DIRICHLET`, `NEUMANN`, `PERIODIC`, `FREESLIP`), `THERMAL_*`, `SOLVER_*`, `LINEAR_*`, `PRECOND_*`, `CONV_*`, `VISC_*`, `IC_*`, `OBS_*`, `EOS_*`, `TIME_SCHEME_*`, `CONV_LIN_*`.
@@ -801,12 +861,13 @@ Conteneur SoA (`std::vector<double>` / `std::vector<uint8_t>`) de l'ensemble des
 8. **`module_mpi_comm.f90` :** `exchange_halos_scalar` (`sync_cell_scalar`), `exchange_halos_velocity` (`sync_u`, `sync_v`), `apply_velocity_bc` (`apply_boundary_conditions`), `apply_thermal_bc` (`apply_thermal_boundary_conditions`), `apply_vof_bc`, `global_max`, `global_min`, `global_sum`, `global_norm2`, `global_dot_product`.
 9. **`module_interface_reconstruction.f90` :** Type `interface_segment_t` (`nx`, `ny`, `alpha`) ; `cut_box_area`, `compute_alpha`, `clip_segment_in_cell`, `reconstruct_slic`, `reconstruct_plic`, `reconstruct_elvira`, `reconstruct_lvira`, `reconstruct_interface`, `evaluate_limiter`.
 10. **`module_markers.f90` :** Types `marker_t`, `marker_cloud_t` ; `init_markers_from_vof(cloud, mesh, cfg, fields)`, `interpolate_velocity_cvi(mesh, u, v, xp, yp, scheme, up, vp)` (`pure`), `advect_markers_rk2(cloud, mesh, cfg, fields, dt)`, `migrate_markers_mpi(cloud, mesh, cfg)`, `prune_and_reseed_markers(cloud, mesh, cfg, fields)`, `compute_curvature_from_markers(cloud, mesh, cfg, fields)`, `write_markers_vtk(cloud, mesh, output_dir, case_name, step)`, `free_markers(cloud)`.
-11. **`module_interface_vof.f90` :** Type `interface_vof_t` (méthodes liées `init`, `set_initial_condition`, `advect`), `global_marker_cloud`, `set_initial_conditions`, `advect_vof`, `update_physical_properties`, `compute_curvature_and_csf`, `smooth_svof_helmholtz`, `write_vof_markers_vtk`.
-12. **`module_navier_stokes.f90` :** Type `navier_stokes_t` (procédures liées `init`, `pack_vector`, `unpack_vector`, `apply_system_matrix`, `assemble_rhs`, `compute_adaptative_r_al`, `update_pressure_al`, `assemble_preconditioner_blocks`, `solve_energy`, `advect_ssp_rk3_momentum`, `solve_total_energy`, `compute_mean_nusselt_hot_wall`), fonctions pures `is_u_face_in_obstacle`, `is_v_face_in_obstacle`.
-13. **`module_linear_solvers.f90` :** Interface abstraite `custom_precond_proc` et pointeur `custom_precond_hook` ; `solve_linear_system`, `solve_bicgstab2`, `solve_bicgstab`, `solve_cg`, `solve_gmres`, `solve_minres`, `solve_direct`, `apply_preconditioner`.
-14. **`module_vtk_writer.f90` :** Type `vtk_writer_t` (`init => vtk_init`, `write_step => vtk_write_step`, `write_diagnostics => vtk_write_diagnostics`, `finalize => vtk_finalize`).
-15. **`module_simulation.f90` :** Type `simulation_t` (`init => sim_init`, `run => sim_run`, `compute_time_step => sim_compute_time_step`, `run_laplacian`, `run_laplacian_cas3_2`, `export_poiseuille_results`, `export_poiseuille_unsteady_results`, `run_vortex_advection`, `solve_standard_projection`).
-16. **`covof2d_main.f90` :** Programme principal `covof2d_main` (CLI, MPI Init/Finalize/Abort, lancement `sim%init` et `sim%run`).
+11. **`module_interface_vof.f90` :** Type `interface_vof_t` (méthodes liées `init`, `set_initial_condition`, `advect`), `global_marker_cloud`, `set_initial_conditions`, `advect_vof`, `update_physical_properties`, `update_turbulence_viscosity`, `compute_curvature_and_csf`, `smooth_svof_helmholtz`, `write_vof_markers_vtk`.
+12. **`module_scalar_vsm.f90` :** Types `vsm_particle_t`, `scalar_vsm_solver_t` ; `vsm_init_particles`, `vsm_advect_rk2`, `vsm_migrate_mpi`, `vsm_project_to_grid` (`finalize_conservative_p2g`), `vsm_update_particles_flip` (`apply_conservative_overlap_flip`), `vsm_prune_and_reseed`, `vsm_solve_diffusion_coupled`, `vsm_step`, `vsm_step_coupled`, `vsm_step_sediment`.
+13. **`module_navier_stokes.f90` :** Type `navier_stokes_t` (procédures liées `init`, `pack_vector`, `unpack_vector`, `apply_system_matrix`, `assemble_rhs`, `compute_adaptative_r_al`, `update_pressure_al`, `assemble_preconditioner_blocks`, `solve_energy`, `advect_ssp_rk3_momentum`, `solve_total_energy`, `compute_mean_nusselt_hot_wall`), fonctions pures `is_u_face_in_obstacle`, `is_v_face_in_obstacle`.
+14. **`module_linear_solvers.f90` :** Interface abstraite `custom_precond_proc` et pointeur `custom_precond_hook` ; `solve_linear_system`, `solve_bicgstab2`, `solve_bicgstab`, `solve_cg`, `solve_gmres`, `solve_minres`, `solve_direct`, `apply_preconditioner`.
+15. **`module_vtk_writer.f90` :** Type `vtk_writer_t` (`init => vtk_init`, `write_step => vtk_write_step`, `write_diagnostics => vtk_write_diagnostics`, `finalize => vtk_finalize`).
+16. **`module_simulation.f90` :** Type `simulation_t` (`init => sim_init`, `run => sim_run`, `compute_time_step => sim_compute_time_step`, `run_laplacian`, `run_laplacian_cas3_2`, `export_poiseuille_results`, `export_poiseuille_unsteady_results`, `run_vortex_advection`, `run_scalar_rotation`, `solve_standard_projection`).
+17. **`covof2d_main.f90` :** Programme principal `covof2d_main` (CLI, MPI Init/Finalize/Abort, lancement `sim%init` et `sim%run`).
 # Vérification, Validation (V&V), Parité Dual-Code et Assurance Qualité
 
 Le développement d'un solveur bi-fluide à suivi d'interface (FC-WY-CVI-Marker + Navier-Stokes + Pénalisation de Brinkman) exige une discipline de **Vérification et Validation (V&V)** stricte et reproductible. Dans l'architecture **COVOF 2D**, la vérification repose sur deux piliers complémentaires : l'exécution automatisée du protocole à trois paliers `verify_cvi_markers.py` (Noyau mathématique, Physique capillaire/cinématique, Parité MPI), et les campagnes multi-cas orchestrées sous `VALIDATION_TOTALE/`. L'architecture étant strictement **dual-code** (`COVOF_2D-C++` en C++17 et `COVOF_2D-FORTRAN` en Fortran 2018), toute évolution d'algorithme doit préserver la parité numérique entre les deux implémentations.
@@ -928,6 +989,14 @@ Les cas coûteux en temps de calcul sont regroupés et ordonnés par complexité
 
 Les études dédiées aux marqueurs lagrangiens sont centralisées dans `VALIDATION_TOTALE/Run_CASES/RUN_FC-WY-CVI-Marker/` (`01_cas_goutte_statique_young_laplace_cvi_markers.md` à `08_cas_flambement_jet_visqueux_cvi_markers.md`, avec miroir documentaire et script `verify_cvi_markers.py` dans `Guides_Tutos/Run_FC-WY-CVI-Marker/`).
 
+Les campagnes dédiées au **transport scalaire environnemental VSM-CVI, sédiments, courants de turbidité et turbulence LES** sont regroupées dans `VALIDATION_TOTALE/Run_CASES/RUN_VSM-CVI-Transport-Turbidite/` (6 campagnes totalisant **226 simulations** C++17 & Fortran 2018) :
+* `01_cas_pic_conique_rotation_solide_vsm_cvi` (62 runs — pic conique analytique Bessel–Struve, $Pe_h \gg 2$, FCT + FLIP) ;
+* `02_cas_polluant_fluvial_vof_brinkman_jet` (24 runs — buse `JET_INLET` & seuil Brinkman sous VOF-CVI, `air_leak == 0`, `sol_leak == 0`) ;
+* `03_cas_sedimentation_rouse_1d_krone_partheniades` (38 runs — chute $w_s$, Richardson–Zaki, Rouse 1D, Krone/Parthéniades) ;
+* `04_cas_courant_turbidite_lock_exchange` (36 runs — `BOUSSINESQ` vs `FULL_DENSITY`, `KRIEGER_DOUGHERTY`, dépôt au lit) ;
+* `05_cas_courant_turbidite_seuil_vof_mpi` (32 runs — couplage complet VOF-CVI + seuil Brinkman + sédiments en MPI `np=4`) ;
+* `06_cas_turbulence_les_wale_seuil_vof_transport` (34 runs — invariants `WALE`/`VREMAN`/`VAN_DRIEST`, Rouse turbulent, cylindre $Re=2000$ et seuil $Re=3.25\times 10^5$).
+
 ---
 
 ## 6.5 Protocole de Convergence de Maillage (MMS) et Vérification de Parité VTR
@@ -940,7 +1009,7 @@ Un schéma centré MAC d'ordre 2 doit exhiber $p_{\text{obs}} \in [1{,}90 ; 2{,}
 
 Pour valider la **parité stricte C++17 $\leftrightarrow$ Fortran 2018** sur un cas diphasique complet, on compare en post-traitement :
 1. Les fichiers `<case_name>_history.csv` sur les 9 colonnes communes (`step`, `time`, `dt`, `center_of_mass_y`, `rise_velocity`, `bubble_volume`, `kinetic_energy`, `max_u`, `max_div`).
-2. Les tableaux CellData (`PhaseIndicator`, `PhaseIndicator_Smoothed`, `Pressure`, `Density`, `Viscosity`, `Divergence`, `Temperature`, `Curvature`, `Velocity`) des fichiers `<case_name>_p<rank>_<step:06d>.vtr` à l'aide de `pyvista` ou `vtk` en Python.
+2. Les tableaux CellData (`PhaseIndicator`, `PhaseIndicator_Smoothed`, `Pressure`, `Density`, `Viscosity`, `Divergence`, `Temperature`, `Curvature`, `Velocity`, ainsi que `Scalar_Phi`, `Scalar_S`, `TurbulentViscosity` lorsque activés) des fichiers `<case_name>_p<rank>_<step:06d>.vtr` à l'aide de `pyvista` ou `vtk` en Python.
 
 ---
 

@@ -140,6 +140,9 @@ Selon la configuration (`mode` ou `test_case`), les routines dédiées de `Simul
 | `test_case = "CAS_3_7"` / `"POISEUILLE"` | `poiseuille_error.csv`, `profile_u_y.csv`, `profile_p_x.csv`, `solution_field_2d.csv`, `solution_field.vtk` | `nx,ny,dx,dy,iters,err_l1,err_l2,err_linf,err_grad_p,cpu_time` |
 | `test_case = "CAS_3_8"` / `"CAS_3_8_POISEUILLE_UNSTEADY"` | `poiseuille_unsteady_error.csv`, `profile_u_y.csv`, `solution_field_2d.csv`, `solution_field.vtk` | `nx,ny,dx,dy,total_step,final_time,err_l1,err_l2,err_linf,cpu_time` |
 | `mode = "VORTEX_ADVECTION"` | `vortex_error.csv` (+ `.vtr`/`.pvtr` et `_markers_*.vtk`) | `nx,ny,dt,T,advection,reconstruction,limiter,err_l1,err_l2,err_linf,mass_init,mass_final,mass_conservation` |
+| `mode = "SCALAR_ROTATION"` | `scalar_rotation_error.csv` (+ `.vtr`/`.pvtr` et champs `Phi`, `Phi_exact`, `Phi_err`) | `nx,ny,dt,T,gamma,scheme,ppdpc,advection,splitting,diffusion_time,reseeding,err_l1,err_l2,err_linf,rel_l1,rel_l2,phi_min,phi_max,phi_ref_max,peak_ratio,mass_init,mass_final,mass_conservation,particles,reseeding_ops,cpu_time` |
+| `scalar_transport.enabled = true` | `scalar_plume_diagnostics.csv` (+ champ `Scalar_Phi` dans `.vtr`) | `step,t,mass_water,mass_air_leak,mass_solid_leak,phi_min,phi_max,plume_xc,plume_yc,sigma_x,sigma_y,particles,c_station_*` |
+| `sediment.enabled = true` | `sediment_diagnostics.csv` (+ champ `Scalar_S` dans `.vtr`) | `step,t,mass_suspended,mass_deposited,mass_total,mass_air_leak,mass_solid_leak,S_min,S_max,front_x,xc_susp,zc_susp,ep_pot,ep_kin,particles,c_station_*` |
 
 ### Exploitation sous ParaView
 

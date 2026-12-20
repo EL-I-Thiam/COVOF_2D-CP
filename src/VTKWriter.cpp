@@ -125,6 +125,18 @@ void VTKWriter::write_step(const Mesh2D& mesh, const FlowFields& fields, int ste
         }
         vtr << "        </DataArray>\n";
 
+        // Viscosité turbulente LES mu_t (Palier P4)
+        if (!fields.mu_t.empty()) {
+            vtr << "        <DataArray type=\"Float64\" Name=\"TurbulentViscosity\" format=\"ascii\">\n";
+            for (int j = 1; j <= mesh.ny_local; ++j) {
+                for (int i = 1; i <= mesh.nx_local; ++i) {
+                    vtr << fields.mu_t[mesh.cell_idx(i, j)] << " ";
+                }
+                vtr << "\n";
+            }
+            vtr << "        </DataArray>\n";
+        }
+
         // Divergence div(u)
         vtr << "        <DataArray type=\"Float64\" Name=\"Divergence\" format=\"ascii\">\n";
         // Boucle spatiale sur les cellules locales selon l'axe vertical Y (ordonnées)
@@ -158,6 +170,50 @@ void VTKWriter::write_step(const Mesh2D& mesh, const FlowFields& fields, int ste
             for (int j = 1; j <= mesh.ny_local; ++j) {
                 for (int i = 1; i <= mesh.nx_local; ++i) {
                     vtr << fields.kappa[mesh.cell_idx(i, j)] << " ";
+                }
+                vtr << "\n";
+            }
+            vtr << "        </DataArray>\n";
+        }
+
+        // Champs scalaire générique / polluant (Palier P2) et sédiments (Palier P3)
+        if (!fields.phi.empty()) {
+            vtr << "        <DataArray type=\"Float64\" Name=\"Scalar_Phi\" format=\"ascii\">\n";
+            for (int j = 1; j <= mesh.ny_local; ++j) {
+                for (int i = 1; i <= mesh.nx_local; ++i) {
+                    vtr << fields.phi[mesh.cell_idx(i, j)] << " ";
+                }
+                vtr << "\n";
+            }
+            vtr << "        </DataArray>\n";
+        }
+        if (!fields.S.empty()) {
+            vtr << "        <DataArray type=\"Float64\" Name=\"Scalar_S\" format=\"ascii\">\n";
+            for (int j = 1; j <= mesh.ny_local; ++j) {
+                for (int i = 1; i <= mesh.nx_local; ++i) {
+                    vtr << fields.S[mesh.cell_idx(i, j)] << " ";
+                }
+                vtr << "\n";
+            }
+            vtr << "        </DataArray>\n";
+        }
+
+        // Champs analytiques optionnels (mode SCALAR_ROTATION)
+        if (!fields.phi_exact.empty()) {
+            vtr << "        <DataArray type=\"Float64\" Name=\"Phi_exact\" format=\"ascii\">\n";
+            for (int j = 1; j <= mesh.ny_local; ++j) {
+                for (int i = 1; i <= mesh.nx_local; ++i) {
+                    vtr << fields.phi_exact[mesh.cell_idx(i, j)] << " ";
+                }
+                vtr << "\n";
+            }
+            vtr << "        </DataArray>\n";
+        }
+        if (!fields.phi_err.empty()) {
+            vtr << "        <DataArray type=\"Float64\" Name=\"Phi_err\" format=\"ascii\">\n";
+            for (int j = 1; j <= mesh.ny_local; ++j) {
+                for (int i = 1; i <= mesh.nx_local; ++i) {
+                    vtr << fields.phi_err[mesh.cell_idx(i, j)] << " ";
                 }
                 vtr << "\n";
             }
@@ -247,11 +303,28 @@ void VTKWriter::write_step(const Mesh2D& mesh, const FlowFields& fields, int ste
                  // Calcul et assignation numérique
                  << "      <PDataArray type=\"Float64\" Name=\"Density\"/>\n"
                  // Calcul et assignation numérique
-                 << "      <PDataArray type=\"Float64\" Name=\"Viscosity\"/>\n"
+                 << "      <PDataArray type=\"Float64\" Name=\"Viscosity\"/>\n";
+            if (!fields.mu_t.empty()) {
+                pvtr << "      <PDataArray type=\"Float64\" Name=\"TurbulentViscosity\"/>\n";
+            }
+            pvtr
                  // Calcul et assignation numérique
                  << "      <PDataArray type=\"Float64\" Name=\"Divergence\"/>\n"
                  << "      <PDataArray type=\"Float64\" Name=\"Temperature\"/>\n"
-                 << "      <PDataArray type=\"Float64\" Name=\"Curvature\"/>\n"
+                 << "      <PDataArray type=\"Float64\" Name=\"Curvature\"/>\n";
+            if (!fields.phi.empty()) {
+                pvtr << "      <PDataArray type=\"Float64\" Name=\"Scalar_Phi\"/>\n";
+            }
+            if (!fields.S.empty()) {
+                pvtr << "      <PDataArray type=\"Float64\" Name=\"Scalar_S\"/>\n";
+            }
+            if (!fields.phi_exact.empty()) {
+                pvtr << "      <PDataArray type=\"Float64\" Name=\"Phi_exact\"/>\n";
+            }
+            if (!fields.phi_err.empty()) {
+                pvtr << "      <PDataArray type=\"Float64\" Name=\"Phi_err\"/>\n";
+            }
+            pvtr
                  // Calcul et assignation numérique
                  << "      <PDataArray type=\"Float64\" Name=\"Velocity\" NumberOfComponents=\"3\"/>\n"
                  << "    </PCellData>\n"

@@ -187,7 +187,7 @@ Les clés de marqueurs peuvent être placées soit directement dans le bloc **`v
 
 ### 9. Section `obstacles` (Tableau d'Obstacles Immergés Brinkman)
 
-Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. C++ supporte plusieurs objets dans le tableau ; Fortran lit le premier objet défini.
+Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. **C++17 et Fortran 2018 supportent tous deux plusieurs objets dans le tableau** (`std::vector<Obstacle>` et `cfg%obstacles(:)` allocatable, avec rétrocompatibilité scalaire).
 
 | Clé JSON | Type | Défaut (C++ / Fortran) | Options / Plage | Description Physique et Numérique |
 | :--- | :--- | :--- | :--- | :--- |
@@ -206,6 +206,59 @@ Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. C++ supporte p
 | `output.log_interval` | `integer` | `1` / `10` | $\ge 1$ | Période d'affichage du tableau de suivi sur la sortie standard du rang 0. |
 | `output.write_csv_history` | `boolean` | `true` | `true`, `false` | Active l'écriture à chaque pas de temps du fichier `<output_dir>/<case_name>_history.csv`. |
 | `output.write_markers_vtk` | `boolean` | `false` | `true`, `false` | Alias C++ pour activer l'export VTK PolyData des marqueurs. |
+
+### 11. Sections Scalaires VSM-CVI (`vsm`, `scalar_rotation`, `scalar_transport`)
+
+*(Modes `mode = "SCALAR_ROTATION"` pour le benchmark analytique, ou couplage actif dans `NAVIER_STOKES`.)*
+
+| Clé JSON | Type | Défaut | Options / Plage | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `vsm.enabled` | `boolean` | `false` | `true`, `false` | Active le solveur particulaire VSM-CVI pour les scalaires. |
+| `vsm.ppdpc` | `integer` | `4` | $\ge 1$ (recommandé `4`) | Particules par direction ($P^2$ particules/cellule). |
+| `vsm.advection_scheme` | `string` | `"CVI_RK2"` | `"CVI_RK2"`, `"BILINEAR_RK2"` | Interpolateur RK2-Heun solénoïdal CVI ou bilinéaire $Q_1$. |
+| `vsm.time_splitting` | `string` | `"SOS"` | `"SOS"`, `"STRANG"` | Décomposition séquentielle ou symétrique Strang. |
+| `vsm.diffusion_time` | `string` | `"CRANK_NICOLSON"` | `"CRANK_NICOLSON"`, `"IMPLICIT_EULER"` | Discrétisation temporelle de la diffusion implicite. |
+| `vsm.reseeding_mode` | `string` | `"SUBQUADRANT_2X2"` | `"NONE"`, `"SUBQUADRANT_2X2"`, `"CELL_R1_R2"` | Stratégie d'élagage/ré-ensemencement particulaire. |
+| `vsm.max_per_quadrant` | `integer` | `8` | $\ge 2$ | Seuil de fusion par sous-quadrant $2\times 2$. |
+| `vsm.write_particles_vtk` | `boolean` | `false` | `true`, `false` | Export PolyData des particules VSM. |
+| `scalar_rotation.*` | `object` | — | `omega`, `rot_center_{x,y}`, `peak_center_{x,y}`, `peak_radius`, `diffusivity`, `dom_radius`, `bessel_modes`, `scheme` | Paramètres du cas analytique Bessel–Struve (`mode: "SCALAR_ROTATION"`). |
+| `scalar_transport.enabled` | `boolean` | `false` | `true`, `false` | Active le transport de polluant passif $\Phi$ (`Scalar_Phi`). |
+| `scalar_transport.scheme` | `string` | `"VSM_CVI"` | `"VSM_CVI"`, `"VSM_BILINEAR"`, `"EULERIAN_TVD"`, `"EULERIAN_UPWIND"` | Schéma d'advection-diffusion scalaire. |
+| `scalar_transport.diffusivity` | `double` | `1.0e-5` | $\ge 0$ | Diffusivité moléculaire $\Gamma_\Phi$ $[\mathrm{m}^2/\mathrm{s}]$. |
+| `scalar_transport.phase_confined` | `boolean` | `true` | `true`, `false` | Confine $\Phi$ dans la phase eau ($C \ge \text{water\_threshold}$, défaut `0.5`). |
+| `scalar_transport.mask_obstacles` | `boolean` | `true` | `true`, `false` | Étanchéité de Neumann sur `solid_mask == 1`. |
+| `scalar_transport.ic_type` / `ic_*` | `string` | `"ZERO"` | `"ZERO"`, `"BOX"`, `"DISK"` | Condition initiale de $\Phi$ (`ic_value`, bornes/centre/rayon). |
+| `scalar_transport.sources` | `array` | `[]` | `type` (`"BOX"`, `"DISK"`, `"GAUSSIAN"`), `rate`, `t_start`, `t_end` | Sources volumiques internes $Q_\Phi(\mathbf{x}, t)$. |
+| `scalar_transport.station_x` | `array` | `[]` | Abscisses $x_k$ $[\mathrm{m}]$ | Tranches de mesure `c_station_k` dans `scalar_plume_diagnostics.csv`. |
+
+*(Sur chaque bord dans `boundary_conditions.*`, les clés optionnelles `phi_type`, `phi`, `phi_profile`, `phi_center`, `phi_width`, `water_height` et `S_type`, `S`, `S_profile`, `S_center`, `S_width` contrôlent indépendamment le polluant, la hauteur d'eau VOF et les sédiments.)*
+
+### 12. Section `sediment` (Sédiments $S$, Chute $w_s$ et Courants de Turbidité)
+
+| Clé JSON | Type | Défaut | Options / Plage | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `sediment.enabled` | `boolean` | `false` | `true`, `false` | Active le champ sédimentaire actif `Scalar_S`. |
+| `sediment.scheme` | `string` | `"VSM_CVI"` | `"VSM_CVI"`, `"VSM_BILINEAR"`, `"EULERIAN_TVD"`, `"EULERIAN_UPWIND"` | Schéma d'advection-diffusion de $S$. |
+| `sediment.buoyancy_mode` | `string` | `"BOUSSINESQ"` | `"NONE"`, `"BOUSSINESQ"`, `"FULL_DENSITY"` | Couplage de flottabilité dans Navier-Stokes. |
+| `sediment.settling_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"RICHARDSON_ZAKI"` | Modèle de vitesse de chute $w_s(S)$ (`w_s0`, `S_max=0.65`, `rz_exponent=4.65`). |
+| `sediment.settling_splitting` | `string` | `"STRANG_VERTICAL"` | `"STRANG_VERTICAL"`, `"COMBINED_CVI"` | `STRANG_VERTICAL` recommandé pour conservation exacte et équilibre de Rouse. |
+| `sediment.viscosity_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"KRIEGER_DOUGHERTY"` | Loi rhéologique multiplicatrice $\mu(S)$. |
+| `sediment.rho_s` / `beta_s` | `double` | `2650.0` / `-1.0` | $> 0$ / auto si $< 0$ | Densité des grains et excès relatif $\beta_S$. |
+| `sediment.bed_flux_enabled` | `boolean` | `true` | `true`, `false` | Active dépôt de Krone (`tau_cd`) et érosion de Parthéniades (`tau_ce`, `M_e`, `erodible_infinite_bed`, `initial_bed_mass`, `deposit_on_obstacles`). |
+| `sediment.ic_type` | `string` | `"ZERO"` | `"ZERO"`, `"BOX"`, `"DISK"`, `"UNIFORM"`, `"LOCK_EXCHANGE_LEFT"`, `"LOCK_EXCHANGE_RIGHT"`, `"ROUSE_INIT"` | Condition initiale sédimentaire. |
+
+### 13. Section `turbulence` (Modèles Sous-Maille LES & Diffusivités Turbulentes)
+
+| Clé JSON | Type | Défaut | Options / Plage | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `turbulence.enabled` | `boolean` | `false` | `true`, `false` | Active $\mu_t$ (`TurbulentViscosity`) et le couplage scalaire/thermique. |
+| `turbulence.model` | `string` | `"WALE"` | `"SMAGORINSKY"`, `"WALE"`, `"VREMAN"`, `"PARABOLIC_ROUSE"` | Fermeture sous-maille (`C_s=0.17`, `C_w=0.325`, `C_v=0.07`, `u_star`, `channel_height`). |
+| `turbulence.Pr_t`, `Sc_t_phi`, `Sc_t_S` | `double` | `0.9`, `0.7`, `0.7` | $> 0$ | Nombres de Prandtl et Schmidt turbulents ($T$, $\Phi$, $S$). |
+| `turbulence.wall_damping` | `string` | `"NONE"` | `"NONE"`, `"VAN_DRIEST"` | Amortissement pariétal pour Smagorinsky. |
+| `turbulence.two_phase_water_only` | `boolean` | `true` | `true`, `false` | Annule $\mu_t$ dans l'air ($C < 0.5$) en diphasique. |
+| `turbulence.buoyancy_damping` | `boolean` | `false` | `true`, `false` | Amortissement de Munk-Anderson via $Ri_g$ sédimentaire. |
+| `turbulence.wall_stress_model` | `string` | `"VISCOUS"` | `"VISCOUS"`, `"QUADRATIC_CD"`, `"LOG_LAW"` | Loi de contrainte $\tau_b$ au lit (`bed_Cd = 0.0025`). |
+| `turbulence.fix_thermal_boussinesq_sign` | `boolean` | `false` | `true`, `false` | Active la correction de signe $-\beta(T-T_{\text{ref}})\mathbf{g}$ en thermique. |
 
 ---
 

@@ -385,12 +385,39 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
     // Déclaration de variable typée
     int ny = mesh.ny_local;
 
-    // Pour un écoulement monophasique, propriétés uniformes (ou EOS si compressible)
+    // Pour un écoulement monophasique, propriétés uniformes (ou EOS / mélange sédimentaire FULL_DENSITY)
     if (!enable_two_phase) {
         if (!compressible) {
-            std::fill(fields.rho.begin(), fields.rho.end(), fluid1.rho);
-            std::fill(fields.rho_u.begin(), fields.rho_u.end(), fluid1.rho);
-            std::fill(fields.rho_v.begin(), fields.rho_v.end(), fluid1.rho);
+            if (sediment.enabled && sediment.buoyancy_mode == "FULL_DENSITY" && !fields.S.empty()) {
+                double b_s = (sediment.beta_s >= 0.0)
+                                 ? sediment.beta_s
+                                 : ((fluid1.rho > 0.0) ? (sediment.rho_s - fluid1.rho) / fluid1.rho : 0.0);
+                for (int j = 0; j <= ny + 1; ++j) {
+                    for (int i = 0; i <= nx + 1; ++i) {
+                        int idx = mesh.cell_idx(i, j);
+                        fields.rho[idx] = fluid1.rho * (1.0 + b_s * std::max(0.0, fields.S[idx]));
+                    }
+                }
+                MpiComm::sync_cell_scalar(mesh, fields.rho);
+                if (mesh.is_boundary_left)  for (int j = 0; j <= ny + 1; ++j) fields.rho[mesh.cell_idx(0, j)]      = fields.rho[mesh.cell_idx(1, j)];
+                if (mesh.is_boundary_right) for (int j = 0; j <= ny + 1; ++j) fields.rho[mesh.cell_idx(nx + 1, j)] = fields.rho[mesh.cell_idx(nx, j)];
+                if (mesh.is_boundary_bottom)for (int i = 0; i <= nx + 1; ++i) fields.rho[mesh.cell_idx(i, 0)]      = fields.rho[mesh.cell_idx(i, 1)];
+                if (mesh.is_boundary_top)   for (int i = 0; i <= nx + 1; ++i) fields.rho[mesh.cell_idx(i, ny + 1)] = fields.rho[mesh.cell_idx(i, ny)];
+                for (int j = 1; j <= ny; ++j) {
+                    for (int i = 1; i <= nx + 1; ++i) {
+                        fields.rho_u[mesh.u_idx(i, j)] = 0.5 * (fields.rho[mesh.cell_idx(i - 1, j)] + fields.rho[mesh.cell_idx(i, j)]);
+                    }
+                }
+                for (int j = 1; j <= ny + 1; ++j) {
+                    for (int i = 1; i <= nx; ++i) {
+                        fields.rho_v[mesh.v_idx(i, j)] = 0.5 * (fields.rho[mesh.cell_idx(i, j - 1)] + fields.rho[mesh.cell_idx(i, j)]);
+                    }
+                }
+            } else {
+                std::fill(fields.rho.begin(), fields.rho.end(), fluid1.rho);
+                std::fill(fields.rho_u.begin(), fields.rho_u.end(), fluid1.rho);
+                std::fill(fields.rho_v.begin(), fields.rho_v.end(), fluid1.rho);
+            }
         } else {
             EOS::Type eos1 = EOS::parse_type(fluid1.eos);
             for (int j = 0; j <= ny + 1; ++j) {
@@ -443,7 +470,7 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
                 }
             }
         }
-        // Évaluation de la condition de contrôle
+        // Viscosité de base (Exponentielle / Asymptotique / Constante)
         if (viscosity_model == "EXPONENTIAL") {
             // Loi de viscosité exponentielle : mu(z) = mu0 * exp(a * (z/e)^2) avec z = y - e
             for (int j = 0; j <= ny + 1; ++j) {
@@ -485,6 +512,48 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
             std::fill(fields.mu.begin(), fields.mu.end(), fluid1.mu);
             std::fill(fields.mu_node.begin(), fields.mu_node.end(), fluid1.mu);
         }
+
+        // Facteur multiplicatif rhéologique sédimentaire de Krieger-Dougherty (cumulable)
+        if (sediment.enabled && sediment.viscosity_model == "KRIEGER_DOUGHERTY" && !fields.S.empty()) {
+            double smax = std::max(1.0e-6, sediment.S_max);
+            for (int j = 0; j <= ny + 1; ++j) {
+                for (int i = 0; i <= nx + 1; ++i) {
+                    int idx = mesh.cell_idx(i, j);
+                    double s_loc = std::min(std::max(0.0, fields.S[idx]), 0.95 * smax);
+                    double kd_fac = std::pow(std::max(0.05, 1.0 - s_loc / smax), -2.5 * smax);
+                    fields.mu[idx] *= kd_fac;
+                }
+            }
+            MpiComm::sync_cell_scalar(mesh, fields.mu);
+            if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) fields.mu[mesh.cell_idx(0, j)]      = fields.mu[mesh.cell_idx(1, j)];
+            if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) fields.mu[mesh.cell_idx(nx + 1, j)] = fields.mu[mesh.cell_idx(nx, j)];
+            if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) fields.mu[mesh.cell_idx(i, 0)]      = fields.mu[mesh.cell_idx(i, 1)];
+            if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) fields.mu[mesh.cell_idx(i, ny + 1)] = fields.mu[mesh.cell_idx(i, ny)];
+            for (int j = 1; j <= ny + 1; ++j) {
+                for (int i = 1; i <= nx + 1; ++i) {
+                    double m_SW = fields.mu[mesh.cell_idx(i - 1, j - 1)];
+                    double m_SE = fields.mu[mesh.cell_idx(i, j - 1)];
+                    double m_NW = fields.mu[mesh.cell_idx(i - 1, j)];
+                    double m_NE = fields.mu[mesh.cell_idx(i, j)];
+                    fields.mu_node[mesh.node_idx(i, j)] = 4.0 / (1.0 / m_SW + 1.0 / m_SE + 1.0 / m_NW + 1.0 / m_NE);
+                }
+            }
+        }
+        // Contribution turbulente LES mu_eff = mu_lam + mu_t (Palier P4)
+        if (turbulence.enabled && !fields.mu_t.empty()) {
+            for (size_t k = 0; k < fields.mu.size(); ++k) {
+                fields.mu[k] += fields.mu_t[k];
+            }
+            for (int j = 1; j <= ny + 1; ++j) {
+                for (int i = 1; i <= nx + 1; ++i) {
+                    double m_SW = fields.mu[mesh.cell_idx(i - 1, j - 1)];
+                    double m_SE = fields.mu[mesh.cell_idx(i, j - 1)];
+                    double m_NW = fields.mu[mesh.cell_idx(i - 1, j)];
+                    double m_NE = fields.mu[mesh.cell_idx(i, j)];
+                    fields.mu_node[mesh.node_idx(i, j)] = 4.0 / (1.0 / m_SW + 1.0 / m_SE + 1.0 / m_NW + 1.0 / m_NE);
+                }
+            }
+        }
         // Retour de fonction
         return;
     }
@@ -494,13 +563,28 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
 
     // Synchronisation MPI et bords physiques de C (sans écraser les halos MPI inter-processus)
     if (mesh.is_boundary_left) {
-        for (int j = 1; j <= ny; ++j) fields.C[mesh.cell_idx(0, j)] = fields.C[mesh.cell_idx(1, j)];
+        for (int j = 1; j <= ny; ++j) {
+            if (bc.left.water_height >= 0.0) {
+                double y0 = mesh.yv(j);
+                fields.C[mesh.cell_idx(0, j)] = std::clamp((bc.left.water_height - y0) / mesh.dy, 0.0, 1.0);
+            } else {
+                fields.C[mesh.cell_idx(0, j)] = fields.C[mesh.cell_idx(1, j)];
+            }
+        }
     }
     if (mesh.is_boundary_right) {
         for (int j = 1; j <= ny; ++j) fields.C[mesh.cell_idx(nx + 1, j)] = fields.C[mesh.cell_idx(nx, j)];
     }
     if (mesh.is_boundary_bottom) {
-        for (int i = 1; i <= nx; ++i) fields.C[mesh.cell_idx(i, 0)] = fields.C[mesh.cell_idx(i, 1)];
+        for (int i = 1; i <= nx; ++i) {
+            if (bc.bottom.profile == "JET_INLET") {
+                double xc_b = (bc.bottom.jet_center > 0.0) ? bc.bottom.jet_center : 0.5 * mesh.lx;
+                double hw_b = (bc.bottom.jet_width > 0.0) ? 0.5 * bc.bottom.jet_width : 0.04;
+                fields.C[mesh.cell_idx(i, 0)] = (std::abs(mesh.xc(i) - xc_b) <= hw_b) ? 1.0 : fields.C[mesh.cell_idx(i, 1)];
+            } else {
+                fields.C[mesh.cell_idx(i, 0)] = fields.C[mesh.cell_idx(i, 1)];
+            }
+        }
     }
     if (mesh.is_boundary_top) {
         if (bc.top.profile == "JET_INLET") {
@@ -515,13 +599,13 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
         }
     }
     MpiComm::sync_cell_scalar(mesh, fields.C);
-    if (mesh.is_boundary_left) {
+    if (mesh.is_boundary_left && bc.left.water_height < 0.0) {
         for (int j = 0; j <= ny + 1; ++j) fields.C[mesh.cell_idx(0, j)] = fields.C[mesh.cell_idx(1, j)];
     }
     if (mesh.is_boundary_right) {
         for (int j = 0; j <= ny + 1; ++j) fields.C[mesh.cell_idx(nx + 1, j)] = fields.C[mesh.cell_idx(nx, j)];
     }
-    if (mesh.is_boundary_bottom) {
+    if (mesh.is_boundary_bottom && bc.bottom.profile != "JET_INLET") {
         for (int i = 0; i <= nx + 1; ++i) fields.C[mesh.cell_idx(i, 0)] = fields.C[mesh.cell_idx(i, 1)];
     }
     if (mesh.is_boundary_top && bc.top.profile != "JET_INLET") {
@@ -529,6 +613,12 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
     }
 
     // 1. Masse volumique et viscosité au centre des cellules
+    const bool use_sed_rho = (sediment.enabled && sediment.buoyancy_mode == "FULL_DENSITY" && !fields.S.empty());
+    const bool use_sed_mu  = (sediment.enabled && sediment.viscosity_model == "KRIEGER_DOUGHERTY" && !fields.S.empty());
+    const double b_s_mix   = (sediment.beta_s >= 0.0)
+                                 ? sediment.beta_s
+                                 : ((fluid1.rho > 0.0) ? (sediment.rho_s - fluid1.rho) / fluid1.rho : 0.0);
+    const double smax_mix  = std::max(1.0e-6, sediment.S_max);
     for (int j = 0; j <= ny + 1; ++j) {
         // Boucle spatiale sur les cellules locales selon l'axe horizontal X (abscisses)
         for (int i = 0; i <= nx + 1; ++i) {
@@ -536,8 +626,14 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
             int idx = mesh.cell_idx(i, j);
             // Déclaration de variable typée
             double c = std::clamp(c_src[idx], 0.0, 1.0);
+            double rho1_eff = use_sed_rho ? (fluid1.rho * (1.0 + b_s_mix * std::max(0.0, fields.S[idx]))) : fluid1.rho;
+            double mu1_eff  = fluid1.mu;
+            if (use_sed_mu) {
+                double s_loc = std::min(std::max(0.0, fields.S[idx]), 0.95 * smax_mix);
+                mu1_eff = fluid1.mu * std::pow(std::max(0.05, 1.0 - s_loc / smax_mix), -2.5 * smax_mix);
+            }
             if (!compressible) {
-                fields.rho[idx] = c * fluid1.rho + (1.0 - c) * fluid2.rho;
+                fields.rho[idx] = c * rho1_eff + (1.0 - c) * fluid2.rho;
             } else {
                 double p_val = (fields.p.size() > (size_t)idx) ? fields.p[idx] : 1.01325e5;
                 double T_val = (fields.T.size() > (size_t)idx) ? fields.T[idx] : 300.0;
@@ -552,7 +648,10 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
                     fields.chi_T[idx] = c * chi1 + (1.0 - c) * chi2;
                 }
             }
-            fields.mu[idx]  = c * fluid1.mu  + (1.0 - c) * fluid2.mu;
+            fields.mu[idx]  = c * mu1_eff + (1.0 - c) * fluid2.mu;
+            if (turbulence.enabled && !fields.mu_t.empty()) {
+                fields.mu[idx] += fields.mu_t[idx];
+            }
         }
     }
 
@@ -623,6 +722,9 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
                 c_node = std::clamp(c_node, 0.0, 1.0);
                 double denom = fluid2.mu * c_node + fluid1.mu * (1.0 - c_node);
                 fields.mu_node[n_idx] = (fluid1.mu * fluid2.mu) / std::max(1.0e-30, denom);
+                if (turbulence.enabled && !fields.mu_t_node.empty()) {
+                    fields.mu_node[n_idx] += fields.mu_t_node[n_idx];
+                }
             } else {
                 double m_SW = fields.mu[mesh.cell_idx(i - 1, j - 1)];
                 double m_SE = fields.mu[mesh.cell_idx(i, j - 1)];
@@ -635,6 +737,174 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
                     fields.mu_node[n_idx] = 4.0 / (1.0 / m_SW + 1.0 / m_SE + 1.0 / m_NW + 1.0 / m_NE);
                 }
             }
+        }
+    }
+}
+
+void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowFields& fields) {
+    if (!turbulence.enabled) return;
+
+    const int nx = mesh.nx_local;
+    const int ny = mesh.ny_local;
+    const int n_cells = mesh.nx_ghost * mesh.ny_ghost;
+    const int n_nodes = (mesh.nx_ghost + 1) * (mesh.ny_ghost + 1);
+    if (fields.mu_t.size() != static_cast<size_t>(n_cells)) {
+        fields.mu_t.assign(n_cells, 0.0);
+    } else {
+        std::fill(fields.mu_t.begin(), fields.mu_t.end(), 0.0);
+    }
+    if (fields.mu_t_node.size() != static_cast<size_t>(n_nodes)) {
+        fields.mu_t_node.assign(n_nodes, 0.0);
+    } else {
+        std::fill(fields.mu_t_node.begin(), fields.mu_t_node.end(), 0.0);
+    }
+
+    MpiComm::sync_u(mesh, fields.u);
+    MpiComm::sync_v(mesh, fields.v);
+    MpiComm::apply_boundary_conditions(mesh, bc, fields, false);
+    if (turbulence.buoyancy_damping && sediment.enabled && !fields.S.empty()) {
+        MpiComm::sync_cell_scalar(mesh, fields.S);
+    }
+
+    const double dx = mesh.dx;
+    const double dy = mesh.dy;
+    const double delta = std::sqrt(dx * dy);
+    const double cs_d2 = (turbulence.C_s * delta) * (turbulence.C_s * delta);
+    const double cw_d2 = (turbulence.C_w * delta) * (turbulence.C_w * delta);
+    const double cv_val = turbulence.C_v;
+    const double h_ch = (turbulence.channel_height > 0.0) ? turbulence.channel_height : mesh.ly;
+    const double b_s_mix = (sediment.beta_s >= 0.0)
+                               ? sediment.beta_s
+                               : ((fluid1.rho > 0.0) ? (sediment.rho_s - fluid1.rho) / fluid1.rho : 0.0);
+
+    for (int j = 1; j <= ny; ++j) {
+        const double yc = mesh.yc(j);
+        for (int i = 1; i <= nx; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            if (!fields.solid_mask.empty() && fields.solid_mask[idx] != 0) {
+                fields.mu_t[idx] = 0.0;
+                continue;
+            }
+            if (enable_two_phase && turbulence.two_phase_water_only && fields.C[idx] < 0.5) {
+                fields.mu_t[idx] = 0.0;
+                continue;
+            }
+
+            const double rho_c = std::max(1.0e-12, fields.rho[idx]);
+
+            // Tenseur gradient des vitesses sur grille décalée MAC
+            const double g11 = (fields.u[mesh.u_idx(i + 1, j)] - fields.u[mesh.u_idx(i, j)]) / dx;
+            const double g22 = (fields.v[mesh.v_idx(i, j + 1)] - fields.v[mesh.v_idx(i, j)]) / dy;
+
+            double g12_sum = 0.0, g21_sum = 0.0;
+            for (int dj = 0; dj <= 1; ++dj) {
+                for (int di = 0; di <= 1; ++di) {
+                    const int in = i + di;
+                    const int jn = j + dj;
+                    g12_sum += (fields.u[mesh.u_idx(in, jn)] - fields.u[mesh.u_idx(in, jn - 1)]) / dy;
+                    g21_sum += (fields.v[mesh.v_idx(in, jn)] - fields.v[mesh.v_idx(in - 1, jn)]) / dx;
+                }
+            }
+            const double g12 = 0.25 * g12_sum;
+            const double g21 = 0.25 * g21_sum;
+
+            const double s11 = g11;
+            const double s22 = g22;
+            const double s12 = 0.5 * (g12 + g21);
+            const double s_ij_sq = s11 * s11 + s22 * s22 + 2.0 * s12 * s12;
+            const double s_mag = std::sqrt(2.0 * s_ij_sq);
+
+            double nu_t = 0.0;
+            if (turbulence.model == "PARABOLIC_ROUSE") {
+                const double ustar = std::max(0.0, turbulence.u_star);
+                nu_t = 0.41 * ustar * std::max(0.0, yc) * std::max(0.0, 1.0 - yc / std::max(1.0e-12, h_ch));
+            } else if (turbulence.model == "WALE") {
+                const double g2_11 = g11 * g11 + g12 * g21;
+                const double g2_22 = g21 * g12 + g22 * g22;
+                const double g2_12 = g12 * (g11 + g22);
+                const double g2_21 = g21 * (g11 + g22);
+                const double tr_third = (g2_11 + g2_22) / 3.0;
+                const double sd11 = g2_11 - tr_third;
+                const double sd22 = g2_22 - tr_third;
+                const double sd33 = -tr_third;
+                const double sd12 = 0.5 * (g2_12 + g2_21);
+                const double sd_sq = sd11 * sd11 + sd22 * sd22 + sd33 * sd33 + 2.0 * sd12 * sd12;
+                const double denom = std::pow(s_ij_sq, 2.5) + std::pow(sd_sq, 1.25);
+                if (denom > 1.0e-30 && sd_sq > 1.0e-30) {
+                    nu_t = cw_d2 * std::pow(sd_sq, 1.5) / denom;
+                }
+            } else if (turbulence.model == "VREMAN") {
+                const double b11 = dx * dx * g11 * g11 + dy * dy * g12 * g12;
+                const double b22 = dx * dx * g21 * g21 + dy * dy * g22 * g22;
+                const double b12 = dx * dx * g11 * g21 + dy * dy * g12 * g22;
+                const double b_beta = std::max(0.0, b11 * b22 - b12 * b12);
+                const double g_sq = g11 * g11 + g12 * g12 + g21 * g21 + g22 * g22;
+                if (g_sq > 1.0e-30) {
+                    nu_t = cv_val * std::sqrt(b_beta / g_sq);
+                }
+            } else {
+                // SMAGORINSKY par défaut
+                double f_w = 1.0;
+                if (turbulence.wall_damping == "VAN_DRIEST") {
+                    const double xc = mesh.xc(i);
+                    double d_wall = 1.0e10;
+                    if (bc.left.type == BCType::DIRICHLET)   d_wall = std::min(d_wall, xc);
+                    if (bc.right.type == BCType::DIRICHLET)  d_wall = std::min(d_wall, mesh.lx - xc);
+                    if (bc.bottom.type == BCType::DIRICHLET) d_wall = std::min(d_wall, yc);
+                    if (bc.top.type == BCType::DIRICHLET)    d_wall = std::min(d_wall, mesh.ly - yc);
+                    for (const auto& obs : obstacles) {
+                        if (obs.type == "CYLINDER") {
+                            double dist = std::hypot(xc - obs.xc, yc - obs.yc) - obs.radius;
+                            if (dist > 0.0) d_wall = std::min(d_wall, dist);
+                        } else {
+                            double dx_o = std::max({obs.x0 - xc, 0.0, xc - obs.x1});
+                            double dy_o = std::max({obs.y0 - yc, 0.0, yc - obs.y1});
+                            double dist = std::hypot(dx_o, dy_o);
+                            if (dist > 0.0) d_wall = std::min(d_wall, dist);
+                        }
+                    }
+                    if (d_wall < 1.0e9) {
+                        const double nu_lam = std::max(1.0e-15, fluid1.mu / rho_c);
+                        const double u_star_eff = (turbulence.u_star > 0.0) ? turbulence.u_star : std::sqrt(nu_lam * s_mag);
+                        const double y_plus = d_wall * u_star_eff / nu_lam;
+                        f_w = 1.0 - std::exp(-y_plus / 26.0);
+                    }
+                }
+                nu_t = cs_d2 * (f_w * f_w) * s_mag;
+            }
+
+            if (turbulence.buoyancy_damping && sediment.enabled && !fields.S.empty()) {
+                const bool has_bot = (j > 1 || !mesh.is_boundary_bottom);
+                const bool has_top = (j < ny || !mesh.is_boundary_top);
+                double dS_dy = 0.0;
+                if (has_bot && has_top) {
+                    dS_dy = (fields.S[mesh.cell_idx(i, j + 1)] - fields.S[mesh.cell_idx(i, j - 1)]) / (2.0 * dy);
+                } else if (has_top) {
+                    dS_dy = (fields.S[mesh.cell_idx(i, j + 1)] - fields.S[idx]) / dy;
+                } else if (has_bot) {
+                    dS_dy = (fields.S[idx] - fields.S[mesh.cell_idx(i, j - 1)]) / dy;
+                }
+                const double ri_g = (std::abs(gy_turb) * b_s_mix * (-dS_dy)) / (2.0 * s_ij_sq + 1.0e-12);
+                nu_t *= std::pow(1.0 + 10.0 * std::max(0.0, ri_g), -0.25);
+            }
+
+            fields.mu_t[idx] = std::max(0.0, rho_c * nu_t);
+        }
+    }
+
+    MpiComm::sync_cell_scalar(mesh, fields.mu_t);
+    if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) fields.mu_t[mesh.cell_idx(0, j)]      = fields.mu_t[mesh.cell_idx(1, j)];
+    if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) fields.mu_t[mesh.cell_idx(nx + 1, j)] = fields.mu_t[mesh.cell_idx(nx, j)];
+    if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) fields.mu_t[mesh.cell_idx(i, 0)]      = fields.mu_t[mesh.cell_idx(i, 1)];
+    if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) fields.mu_t[mesh.cell_idx(i, ny + 1)] = fields.mu_t[mesh.cell_idx(i, ny)];
+
+    for (int j = 1; j <= ny + 1; ++j) {
+        for (int i = 1; i <= nx + 1; ++i) {
+            const double mt_sw = fields.mu_t[mesh.cell_idx(i - 1, j - 1)];
+            const double mt_se = fields.mu_t[mesh.cell_idx(i, j - 1)];
+            const double mt_nw = fields.mu_t[mesh.cell_idx(i - 1, j)];
+            const double mt_ne = fields.mu_t[mesh.cell_idx(i, j)];
+            fields.mu_t_node[mesh.node_idx(i, j)] = 0.25 * (mt_sw + mt_se + mt_nw + mt_ne);
         }
     }
 }

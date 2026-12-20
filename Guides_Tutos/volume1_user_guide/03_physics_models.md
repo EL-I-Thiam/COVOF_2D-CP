@@ -132,13 +132,48 @@ Deux comportements distincts sont automatiquement sélectionnés selon la valeur
 
 En régime incompressible avec `physics.enable_energy = true` (et `compressible = false`), COVOF 2D résout l'équation de transport-diffusion de la température $T$ (`solve_energy` / `ns_solve_energy`) :
 
-$$\rho C_p \left( \frac{\partial T}{\partial t} + \mathbf{u} \cdot \nabla T \right) = \nabla \cdot (k_{\text{th}} \nabla T)$$
+$$\rho C_p \left( \frac{\partial T}{\partial t} + \mathbf{u} \cdot \nabla T \right) = \nabla \cdot (k_{\text{eff}} \nabla T), \qquad k_{\text{eff}} = k_{\text{th}} + \mathbb{1}_{\text{turb}} C_p \frac{\mu_t}{\text{Pr}_t}$$
 
-Le couplage avec l'équation de quantité de mouvement verticale s'effectue par le terme de flottabilité de Boussinesq utilisant le nombre de Rayleigh `physics.Ra`, le nombre de Prandtl `physics.Pr`, le coefficient de dilatation `physics.beta` et la température de référence `physics.T_ref` :
+Le couplage avec l'équation de quantité de mouvement verticale s'effectue par le terme de flottabilité de Boussinesq utilisant le nombre de Rayleigh `physics.Ra`, le nombre de Prandtl `physics.Pr`, le coefficient de dilatation `physics.beta` et la température de référence `physics.T_ref` (`turbulence.fix_thermal_boussinesq_sign = true` active le signe physique ascendant sous $g_y < 0$) :
 
 $$\mathbf{f}_{\text{boussinesq}} = -\rho \, \beta \, (T - T_{\text{ref}}) \, \mathbf{g}$$
 
 À chaque pas de temps, le solveur évalue et affiche le **nombre de Nusselt moyen sur la paroi chaude ($x = 0$)** via `compute_mean_nusselt_hot_wall`.
+
+---
+
+## Transport Scalaire Environnemental ($\Phi$), Sédiments Actifs ($S$) et Turbulence LES ($\mu_t$)
+
+### Transport de Polluant Passif Confiné en Phase Liquide (`scalar_transport`)
+
+Dans le domaine fluide actif $\Omega_{\text{act}}(t) = \{ \mathbf{x} \in \Omega \mid \chi_{\text{obs}}(\mathbf{x}) = 0 \text{ et } (\neg \text{phase\_confined} \lor C(\mathbf{x}, t) \ge C_{\text{th}}) \}$, la concentration $\Phi(\mathbf{x}, t)$ obéit à :
+
+$$\frac{\partial \Phi}{\partial t} + \nabla \cdot (\mathbf{u}\,\Phi) = \nabla \cdot \big(\Gamma_{\text{eff},\Phi} \nabla \Phi\big) + Q_\Phi(\mathbf{x}, t), \qquad \Gamma_{\text{eff},\Phi} = \Gamma_\Phi + \mathbb{1}_{\text{turb}} \frac{\mu_t}{\rho\,\text{Sc}_{t,\Phi}}$$
+
+avec conditions d'étanchéité de Neumann homogène $\partial_n \Phi = 0$ sur la surface libre ($C < C_{\text{th}}$) et sur les parois d'obstacles Brinkman (`mask_obstacles = true`), et sources volumiques $Q_\Phi$ (`BOX`, `DISK`, `GAUSSIAN`) ou rejets aux bords (`JET_INLET`, `GAUSSIAN`).
+
+### Transport Actif de Sédiments, Chute $w_s(S)$, Lois au Lit et Flottabilité (`sediment`)
+
+La concentration sédimentaire $S(\mathbf{x}, t)$ obéit sur $\Omega_{\text{act}}(t)$ à l'équation d'advection-décantation-diffusion :
+
+$$\frac{\partial S}{\partial t} + \nabla \cdot \big((\mathbf{u} + \mathbf{w}_s(S))\,S\big) = \nabla \cdot \big(\Gamma_{\text{eff},S} \nabla S\big) + Q_S(\mathbf{x}, t), \qquad \Gamma_{\text{eff},S} = \Gamma_S + \mathbb{1}_{\text{turb}} \frac{\mu_t}{\rho\,\text{Sc}_{t,S}}$$
+
+- **Vitesse de chute gravitaire $\mathbf{w}_s = (0, \text{sgn}(g_y) w_s(S))$ :** constante ($w_s = w_{s,0}$) ou loi entravée de **Richardson-Zaki** :
+  $$w_s(S) = w_{s,0}\,\max\!\left(0,\, 1 - \frac{S}{S_{\max}}\right)^{n_{\text{RZ}}} \qquad (\text{défaut } S_{\max} = 0.65,\; n_{\text{RZ}} = 4.65)$$
+- **Bilans au lit ($z = 0$) et sur faces horizontales d'obstacles (`deposit_on_obstacles`) :** lois de **Krone** (dépôt $D_b = w_s S_b \max(0, 1 - \tau_b / \tau_{cd})$ si $\tau_{cd} > 0$, sinon $w_s S_b$) et **Parthéniades** (érosion $E_b = M_e (\tau_b / \tau_{ce} - 1)_+$ bornée par le stock `bed_mass` si `erodible_infinite_bed = false`), pilotées par la contrainte pariétale $\tau_b$ (`VISCOUS`, `QUADRATIC_CD`, `LOG_LAW`).
+- **Couplage densité-concentration et rhéologie (`buoyancy_mode`, `viscosity_model`) :**
+  - `BOUSSINESQ` : source gravitaire additionnelle $C \rho_1 \beta_S (S - S_{\text{ref}}) \mathbf{g}$ avec $\beta_S = (\rho_s - \rho_1)/\rho_1$ (ou `beta_s` prescrit).
+  - `FULL_DENSITY` : masse volumique complète du mélange $\rho(C, S) = C \rho_1 (1 + \beta_S \max(0, S)) + (1 - C)\rho_2$ dans l'inertie et la gravité, avec facteur rhéologique multiplicatif optionnel de **Krieger-Dougherty** : $\mu_w(S) = \mu_{\text{base}} (1 - \min(S, 0.95 S_{\max})/S_{\max})^{-2.5 S_{\max}}$.
+
+### Fermetures de Turbulence Sous-Maille LES (`turbulence`)
+
+Avec taille de filtre $\Delta = \sqrt{\Delta x \Delta y}$ et $\mu_{\text{eff}} = \mu_{\text{lam}}(C, S, y) + \mu_t$, quatre modèles algébriques/sous-maille de viscosité turbulente $\nu_t = \mu_t / \rho$ sont disponibles (`two_phase_water_only` annulant $\mu_t$ dans l'air et `solid_mask /= 0` dans les solides) :
+- **Smagorinsky (`"SMAGORINSKY"`)** : $\nu_t = (C_s f_w \Delta)^2 |S|$, avec amortissement pariétal optionnel de **Van Driest** $f_w = 1 - \exp(-y^+/26)$ ;
+- **WALE (`"WALE"`, Nicoud & Ducros 1999)** : $\nu_t = (C_w \Delta)^2 (S^d_{ij} S^d_{ij})^{3/2} / \big[(S_{ij} S_{ij})^{5/2} + (S^d_{ij} S^d_{ij})^{5/4}\big]$ utilisant la composante $S^d_{33}$ de plongement 3D afin de s'annuler identiquement en cisaillement laminaire ;
+- **Vreman (`"VREMAN"`, 2004)** : $\nu_t = C_v \sqrt{\max(0, B_{11}B_{22}-B_{12}^2)/(g_{ij}g_{ij})}$ ;
+- **Profil parabolique de Prandtl-Rouse (`"PARABOLIC_ROUSE"`)** : $\nu_t(y) = 0.41\, u_*\, y\, \max(0, 1 - y/h)$.
+
+En régime stratifié (`buoyancy_damping = true`), $\nu_t$ est modulée par la fonction d'amortissement de **Munk-Anderson** : $\nu_t \leftarrow \nu_t \big(1 + 10 \max(0, Ri_g)\big)^{-1/4}$ avec $Ri_g = |g_y|\beta_S (-\partial_y S) / (|S|^2 + 10^{-12})$.
 
 ---
 
@@ -155,6 +190,9 @@ $$\mathbf{f}_{\text{boussinesq}} = -\rho \, \beta \, (T - T_{\text{ref}}) \, \ma
 | **Prandtl ($Pr$)** | $Pr = \frac{\mu C_p}{k_{\text{th}}}$ | Rapport diffusivité cinématique / diffusivité thermique |
 | **Rayleigh ($Ra$)** | $Ra = \frac{g \beta \Delta T L^3}{\nu \alpha}$ | Intensité motrice de la convection naturelle |
 | **Darcy ($Da$)** | $Da = \frac{\mathcal{K}}{L^2}$ | Perméabilité adimensionnelle du milieu poreux |
+| **Péclet de maille ($Pe_h$)** | $Pe_h = \frac{\|\mathbf{u}\|\Delta x}{\Gamma}$ | Prédominance de l'advection scalaire sur la diffusion ($\gg 2$ : régime VSM-CVI) |
+| **Rouse ($R_0, Z$)** | $Z = \frac{w_{s,0}}{\kappa u_* / \text{Sc}_{t,S}}$ | Équilibre vertical entre décantation gravitaire et diffusion turbulente |
+| **Richardson ($Ri_g$)** | $Ri_g = \frac{\|g\|\beta_S (-\partial_y S)}{\|S\|^2}$ | Amortissement de la turbulence par stratification sédimentaire |
 
 ### Table Générale de Nomenclature (Symboles $\leftrightarrow$ Variables C++ & Fortran)
 
@@ -167,6 +205,10 @@ $$\mathbf{f}_{\text{boussinesq}} = -\rho \, \beta \, (T - T_{\text{ref}}) \, \ma
 | $\widetilde{C}$ | Fraction volumique diffusée pour CSF | $-$ | `fields.C_tilde` | `fields%C_tilde` |
 | $\rho, \rho_u, \rho_v$ | Masse volumique (centres et faces) | $\text{kg}\cdot\text{m}^{-3}$ | `fields.rho`, `fields.rho_u`, `fields.rho_v` | `fields%rho`, `fields%rho_u`, `fields%rho_v` |
 | $\mu, \mu_{\text{node}}$ | Viscosité dynamique (centres et nœuds) | $\text{Pa}\cdot\text{s}$ | `fields.mu`, `fields.mu_node` | `fields%mu`, `fields%mu_node` |
+| $\mu_t, \mu_{t,\text{node}}$ | Viscosité dynamique turbulente LES | $\text{Pa}\cdot\text{s}$ | `fields.mu_t`, `fields.mu_t_node` | `fields%mu_t`, `fields%mu_t_node` |
+| $\Phi, S$ | Scalaire passif (polluant) et concentration sédimentaire | $-, -$ | `fields.phi`, `fields.S` | `fields%phi`, `fields%S` |
+| $w_s, M_{\text{bed}}$ | Vitesse de chute et stock déposé au lit | $\text{m}\cdot\text{s}^{-1}, \text{m}\cdot S$ | `sediment.w_s0`, `fields.bed_mass` | `cfg%sediment%w_s0`, `fields%bed_mass` |
+| $(x_p, y_p, \varphi_p, w_x, w_y)$ | Particule lagrangienne volumique VSM | $\text{m}, -, \text{m}$ | `solver.particles[m]` (`VsmParticle`) | `solver%particles(m)` (`vsm_particle_t`) |
 | $\mathbf{n}, \kappa$ | Normale unitaire et courbure d'interface | $-, \text{m}^{-1}$ | `fields.norm_x`, `fields.norm_y`, `fields.kappa` | `fields%curvature` (et normales locales) |
 | $\mathbf{f}_\sigma$ | Force capillaire CSF aux faces | $\text{N}\cdot\text{m}^{-3}$ | `fields.F_sigma_x`, `fields.F_sigma_y` | `fields%fx_sigma`, `fields%fy_sigma` |
 | $(x_p, y_p, \mathbf{n}_p, \kappa_p)$ | Marqueur lagrangien non connecté | $\text{m}, -, \text{m}^{-1}$ | `tracker.markers.cloud[m]` (`Marker`) | `global_marker_cloud%list(m)` (`marker_t`) |

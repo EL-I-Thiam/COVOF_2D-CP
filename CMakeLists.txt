@@ -26,6 +26,7 @@ set(SOURCES
     src/InterfaceReconstruction.cpp
     src/InterfaceMarkers.cpp
     src/InterfaceTracker.cpp
+    src/ScalarVsmSolver.cpp
     src/NavierStokesSolver.cpp
     src/VTKWriter.cpp
     src/Simulation.cpp

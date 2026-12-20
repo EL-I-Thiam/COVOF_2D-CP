@@ -208,3 +208,30 @@ COVOF 2D implémente une architecture **Matrix-Free** (l'opérateur complet $A \
 | `"ILU0"` / `"ILU"` | Factorisation incomplète ILU(0) locale par sous-domaine | Systèmes raides sur sous-domaines compacts |
 | `"CUSTOM"` | Hook utilisateur (`CustomPreconditioner::set_custom_operator` / `custom_precond_hook`) | Prototypage de nouveaux préconditionneurs |
 | `"NONE"` | Identité ($P = I$) | Diagnostic de conditionnement |
+
+---
+
+## Solveur Hybride VSM-CVI ($\Phi$, $S$) et Discrétisation LES sur Grille MAC
+
+### 1. Pipeline Lagrangien-Eulérien VSM-CVI (`ScalarVsmSolver` / `module_scalar_vsm`)
+
+Pour résoudre l'advection-diffusion scalaire à grand nombre de Péclet ($Pe_h \gg 2$) sans diffusion numérique ni oscillations dispersives, `ScalarVsmSolver` couple un nuage de particules rectangulaires volumiques $(x_p, y_p, \varphi_p, w_{x,p}, w_{y,p})$ (`ppdpc` $= P$ par direction, soit $P^2$ particules par cellule fluide) et une grille eulérienne MAC :
+
+1. **Advection RK2-Heun (`advect_rk2`) avec `VelocityInterpolator` :** interpolation solénoïdale exacte **CVI Variante B** (`CVI_RK2`) ou bilinéaire $Q_1$ (`BILINEAR_RK2`) entre $(\mathbf{u}^n, \mathbf{v}^n)$ et $(\mathbf{u}^{n+1}, \mathbf{v}^{n+1})$, avec réflexion spéculaire sur les faces fluide-solide des obstacles (`solid_mask`) et suppression propre aux sorties `NEUMANN`.
+2. **Migration MPI en 2 passes (`migrate_mpi`) :** échange non bloquant X puis Y avec gestion des conditions périodiques.
+3. **Confinement liquide sans perte (`confine_air_particles_to_liquid`) :** en diphasique (`phase_confined = true`), toute particule dérivant en zone gazeuse ($C < C_{\text{th}}$) est ramenée dans la cellule liquide active la plus proche (priorité à l'anneau $3\times 3$ incluant le halo MPI, puis recherche sur le sous-domaine sans rayon fixe).
+4. **Projection P2G conservative locale FCT (`accumulate_p2g_overlaps` + `finalize_conservative_p2g`) :**
+   - Chaque boîte particulaire $\mathcal{B}_p$ dépose exactement sa masse $\varphi_p |\mathcal{B}_p \cap \Omega_{i,j}|$ sur le voisinage $3\times 3$, suivi d'une réduction additive halo $\to$ intérieur (`accumulate_cell_halo`).
+   - Sur les cellules intérieures conservatives, la concentration brute $\Phi^*_{i,j} = M_{i,j}^{\text{num}} / (\Delta x \Delta y)$ préserve exactement la masse totale, tandis qu'un lisseur FCT local Jacobi vers les 8 voisins actifs (flux borné par $0.125 \times \text{cap\_sum}$ et piloté par convergence globale `loc_moved <= 1e-30`) résorbe les sur-oscillations dans les bornes locales $[\Phi^{\text{lo}}_{i,j}, \Phi^{\text{hi}}_{i,j}]$ de l'estimateur $\tilde{\Phi}$.
+5. **Diffusion implicite masquée (`solve_diffusion_coupled`) :** résolution Euler implicite ($\theta=1$) ou Crank-Nicolson ($\theta=0.5$) par **BiCGSTAB2-Jacobi** (`tol = 1e-13`) avec redémarrage automatique du vecteur ombre sur breakdown (`r0_hat = r`). Les faces adjacentes à l'air ($C < C_{\text{th}}$) ou au solide reçoivent une diffusivité nulle (Neumann homogène exact), et la diffusivité effective turbulente est moyennée harmoniquement aux faces actives.
+6. **Mise à jour FLIP conservative par recouvrement (`apply_conservative_overlap_flip`) :** rétro-projette exactement l'écart massique $(\Phi^{n+1}_{i,j} - \Phi^*_{i,j})\Delta x \Delta y$ sur les particules selon leurs poids $|\mathcal{B}_p \cap \Omega_{i,j}|$ afin de conserver la masse à la précision machine.
+7. **Élagage et ré-ensemencement structuré (`prune_and_reseed`) :**
+   - `SUBQUADRANT_2X2` (recommandé) : fusion conservative au sein des sous-quadrants surpeuplés ($> \text{max\_per\_quadrant}$) et division conservative interne (ou injection Dirichlet aux entrées) dans les sous-quadrants vides.
+   - `CELL_R1_R2` (historique cellulaire) et `NONE` (sans ré-ensemencement).
+
+> **Comparaison avec `EULERIAN_TVD` et choix du splitting sédimentaire :**  
+> Le solveur propose également les schémas conservatifs de référence `EULERIAN_TVD` (Superbee) et `EULERIAN_UPWIND`. Sur les cas à grand Péclet pur (`Cas 01`), `VSM_CVI` réduit l'erreur $L_2$ d'un facteur $17\times$ à $55\times$ face à `EULERIAN_TVD` avec conservation $\sim 10^{-14}$, moyennant un surcoût CPU en transport pur (réduit à $< 15\%$ dès qu'un écoulement Navier-Stokes VOF est résolu). Pour le transport sédimentaire (`step_sediment`), le mode **`STRANG_VERTICAL`** (sous-pas vertical 1D TVD conservatif + flux Krone/Parthéniades symétrisés avant/après diffusion) est recommandé par défaut plutôt que `COMBINED_CVI`, car il garantit la conservation exacte de la masse (`0.00e+00`) et la convergence sur les équilibres diffusifs de Rouse.
+
+### 2. Discrétisation du Tenseur des Vitesses LES sur Grille MAC
+
+Dans `InterfaceTracker::update_turbulence_viscosity`, les composantes diagonales $g_{11} = (u_{i+1,j}-u_{i,j})/\Delta x$ et $g_{22} = (v_{i,j+1}-v_{i,j})/\Delta y$ sont évaluées aux centres de mailles, tandis que les gradients croisés $\partial_y u$ et $\partial_x v$ sont d'abord calculés aux 4 coins nodaux de la maille puis moyennés au centre ($g_{12}, g_{21}$) avant d'évaluer $S_{ij}$, $S^d_{ij}$ (`WALE`) ou $B_\beta$ (`VREMAN`). Le champ $\mu_t$ est ensuite synchronisé en MPI, moyenné aux nœuds (`mu_t_node`), ajouté à $\mu_{\text{lam}}$ (tout en conservant $\mu_{\text{lam}}$ seul pour la traînée de Darcy-Brinkman $\mu_{\text{lam}}/K$) et propagé aux scalaires via $\Gamma_{\text{eff}}$ harmonique.

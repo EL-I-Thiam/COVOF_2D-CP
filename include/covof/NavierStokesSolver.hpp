@@ -63,8 +63,20 @@ public:
     bool enable_ssp_rk3_momentum = false;
     FluidProperties fluid1;
     FluidProperties fluid2;
+    SedimentConfig sediment;
+    TurbulenceConfig turbulence;
     // Déclaration de variable typée
     std::vector<Obstacle> obstacles;
+
+    inline double effective_beta_s() const {
+        return (sediment.beta_s >= 0.0)
+                   ? sediment.beta_s
+                   : ((fluid1.rho > 0.0) ? (sediment.rho_s - fluid1.rho) / fluid1.rho : 0.0);
+    }
+
+    inline double laminar_mu_cell(const FlowFields& f, int idx) const {
+        return (!f.mu_t.empty()) ? std::max(1.0e-12, f.mu[idx] - f.mu_t[idx]) : f.mu[idx];
+    }
 
     inline bool is_monolithic() const {
         return (solver_type == "MONOLITHIC");

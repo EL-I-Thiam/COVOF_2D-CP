@@ -8,6 +8,7 @@
 #include "Preconditioner.hpp"
 #include "LinearSolver.hpp"
 #include "VTKWriter.hpp"
+#include "ScalarVsmSolver.hpp"
 
 namespace covof {
 /**
@@ -23,6 +24,8 @@ public:
     std::unique_ptr<PreconditionerBase> precond;
     std::unique_ptr<LinearSolverBase> linear_solver;
     VTKWriter vtk_writer;
+    ScalarVsmSolver scalar_vsm_solver;
+    ScalarVsmSolver sediment_vsm_solver;
 
     // Calcul et assignation numérique
     Simulation() = default;
@@ -63,9 +66,24 @@ public:
     void run_vortex_advection();
 
     /**
+     * @brief Résout le benchmark P1 d'advection-diffusion scalaire : pic conique en rotation solide (Bessel-Struve)
+     */
+    void run_scalar_rotation();
+
+    /**
      * @brief Calcule le pas de temps adaptatif selon les critères CFL, viscosité et tension superficielle
      */
     double compute_time_step() const;
+
+    /**
+     * @brief Exporte les diagnostics temporels du panache scalaire (Palier P2)
+     */
+    void write_scalar_plume_diagnostics(int step, double t, bool init_header);
+
+    /**
+     * @brief Exporte les diagnostics temporels du transport sédimentaire & turbidité (Palier P3)
+     */
+    void write_sediment_diagnostics(int step, double t, bool init_header);
 };
 
 } // namespace covof

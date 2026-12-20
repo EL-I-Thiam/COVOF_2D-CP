@@ -50,6 +50,96 @@ namespace {
         }
     }
 
+    struct VelSecondRing {
+        std::vector<double> u_m1_y, u_p2_y, u_m1_x, u_p2_x;
+        std::vector<double> v_m1_y, v_p2_y, v_m1_x, v_p2_x;
+        bool has_left_ring = false;
+        bool has_right_ring = false;
+        bool has_bot_ring = false;
+        bool has_top_ring = false;
+    };
+
+    void exchange_tvd_vel_second_ring(const Mesh2D& mesh, const std::vector<double>& u,
+                                      const std::vector<double>& v, VelSecondRing& ring) {
+        const int nx = mesh.nx_local;
+        const int ny = mesh.ny_local;
+        ring.has_left_ring  = (!mesh.is_boundary_left);
+        ring.has_right_ring = (!mesh.is_boundary_right);
+        ring.has_bot_ring   = (!mesh.is_boundary_bottom);
+        ring.has_top_ring   = (!mesh.is_boundary_top);
+
+        ring.u_m1_y.assign(static_cast<size_t>(ny + 2), 0.0);
+        ring.u_p2_y.assign(static_cast<size_t>(ny + 2), 0.0);
+        ring.v_m1_y.assign(static_cast<size_t>(ny + 2), 0.0);
+        ring.v_p2_y.assign(static_cast<size_t>(ny + 2), 0.0);
+        ring.u_m1_x.assign(static_cast<size_t>(nx + 2), 0.0);
+        ring.u_p2_x.assign(static_cast<size_t>(nx + 2), 0.0);
+        ring.v_m1_x.assign(static_cast<size_t>(nx + 2), 0.0);
+        ring.v_p2_x.assign(static_cast<size_t>(nx + 2), 0.0);
+
+        if (mesh.num_procs == 1) {
+            if (ring.has_left_ring && nx >= 2) {
+                for (int j = 0; j <= ny + 1; ++j) {
+                    ring.u_m1_y[j] = u[mesh.u_idx(nx - 1, j)];
+                    ring.u_p2_y[j] = u[mesh.u_idx(2, j)];
+                    ring.v_m1_y[j] = v[mesh.v_idx(nx - 1, j)];
+                    ring.v_p2_y[j] = v[mesh.v_idx(2, j)];
+                }
+            } else {
+                ring.has_left_ring = false;
+                ring.has_right_ring = false;
+            }
+            if (ring.has_bot_ring && ny >= 2) {
+                for (int i = 0; i <= nx + 1; ++i) {
+                    ring.u_m1_x[i] = u[mesh.u_idx(i, ny - 1)];
+                    ring.u_p2_x[i] = u[mesh.u_idx(i, 2)];
+                    ring.v_m1_x[i] = v[mesh.v_idx(i, ny - 1)];
+                    ring.v_p2_x[i] = v[mesh.v_idx(i, 2)];
+                }
+            } else {
+                ring.has_bot_ring = false;
+                ring.has_top_ring = false;
+            }
+            return;
+        }
+
+        const int i_src_e = std::min(nx, 2);
+        const int i_src_w = std::max(1, nx - 1);
+        std::vector<double> su_r(ny + 2), su_l(ny + 2), sv_r(ny + 2), sv_l(ny + 2);
+        for (int j = 0; j <= ny + 1; ++j) {
+            su_r[j] = u[mesh.u_idx(i_src_w, j)];
+            su_l[j] = u[mesh.u_idx(i_src_e, j)];
+            sv_r[j] = v[mesh.v_idx(i_src_w, j)];
+            sv_l[j] = v[mesh.v_idx(i_src_e, j)];
+        }
+        MPI_Sendrecv(su_r.data(), ny + 2, MPI_DOUBLE, mesh.rank_right, 811,
+                     ring.u_m1_y.data(), ny + 2, MPI_DOUBLE, mesh.rank_left, 811, mesh.comm, MPI_STATUS_IGNORE);
+        MPI_Sendrecv(su_l.data(), ny + 2, MPI_DOUBLE, mesh.rank_left, 812,
+                     ring.u_p2_y.data(), ny + 2, MPI_DOUBLE, mesh.rank_right, 812, mesh.comm, MPI_STATUS_IGNORE);
+        MPI_Sendrecv(sv_r.data(), ny + 2, MPI_DOUBLE, mesh.rank_right, 813,
+                     ring.v_m1_y.data(), ny + 2, MPI_DOUBLE, mesh.rank_left, 813, mesh.comm, MPI_STATUS_IGNORE);
+        MPI_Sendrecv(sv_l.data(), ny + 2, MPI_DOUBLE, mesh.rank_left, 814,
+                     ring.v_p2_y.data(), ny + 2, MPI_DOUBLE, mesh.rank_right, 814, mesh.comm, MPI_STATUS_IGNORE);
+
+        const int j_src_n = std::min(ny, 2);
+        const int j_src_s = std::max(1, ny - 1);
+        std::vector<double> su_t(nx + 2), su_b(nx + 2), sv_t(nx + 2), sv_b(nx + 2);
+        for (int i = 0; i <= nx + 1; ++i) {
+            su_t[i] = u[mesh.u_idx(i, j_src_s)];
+            su_b[i] = u[mesh.u_idx(i, j_src_n)];
+            sv_t[i] = v[mesh.v_idx(i, j_src_s)];
+            sv_b[i] = v[mesh.v_idx(i, j_src_n)];
+        }
+        MPI_Sendrecv(su_t.data(), nx + 2, MPI_DOUBLE, mesh.rank_top, 815,
+                     ring.u_m1_x.data(), nx + 2, MPI_DOUBLE, mesh.rank_bottom, 815, mesh.comm, MPI_STATUS_IGNORE);
+        MPI_Sendrecv(su_b.data(), nx + 2, MPI_DOUBLE, mesh.rank_bottom, 816,
+                     ring.u_p2_x.data(), nx + 2, MPI_DOUBLE, mesh.rank_top, 816, mesh.comm, MPI_STATUS_IGNORE);
+        MPI_Sendrecv(sv_t.data(), nx + 2, MPI_DOUBLE, mesh.rank_top, 817,
+                     ring.v_m1_x.data(), nx + 2, MPI_DOUBLE, mesh.rank_bottom, 817, mesh.comm, MPI_STATUS_IGNORE);
+        MPI_Sendrecv(sv_b.data(), nx + 2, MPI_DOUBLE, mesh.rank_bottom, 818,
+                     ring.v_p2_x.data(), nx + 2, MPI_DOUBLE, mesh.rank_top, 818, mesh.comm, MPI_STATUS_IGNORE);
+    }
+
     inline void compute_u_conv_fluxes(const Mesh2D& mesh, const FlowFields& fields,
                                       bool is_ab2, const std::vector<double>& u_ref,
                                       const std::vector<double>& v_ref,
@@ -138,6 +228,8 @@ void NavierStokesSolver::init(const Mesh2D& m, const Config& cfg) {
     Pr = cfg.Pr;
     // Calcul et assignation numérique
     solver_type = cfg.solver.type;
+    sediment = cfg.sediment;
+    turbulence = cfg.turbulence;
     // Calcul et assignation numérique
     r_al = cfg.solver.r_al;
     adaptative_al = cfg.solver.adaptative_al;
@@ -336,6 +428,10 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
     const int conv_scheme_id = parse_conv_scheme_id(convective_scheme);
     const auto& u_ref = (is_ab2 && !fields_old.u_old.empty()) ? fields_old.u_old : fields_old.u;
     const auto& v_ref = (is_ab2 && !fields_old.v_old.empty()) ? fields_old.v_old : fields_old.v;
+    VelSecondRing tvd_ring;
+    if (use_conv && conv_scheme_id == 2) {
+        exchange_tvd_vel_second_ring(mesh, fields_old.u, fields_old.v, tvd_ring);
+    }
 
     for (int j = 1; j <= mesh.ny_local; ++j) {
         // Boucle spatiale sur les cellules locales selon l'axe horizontal X (abscisses)
@@ -411,14 +507,14 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
                 double q_N = u_lim[mesh.u_idx(i, j + 1)];
                 double q_S = u_lim[mesh.u_idx(i, j - 1)];
 
-                bool has_EE = (i + 2 <= mesh.nx_local + 1);
-                bool has_WW = (i - 2 >= 0);
-                bool has_NN = (j + 2 <= mesh.ny_local + 1);
-                bool has_SS = (j - 2 >= 0);
-                double q_EE = has_EE ? u_lim[mesh.u_idx(i + 2, j)] : 0.0;
-                double q_WW = has_WW ? u_lim[mesh.u_idx(i - 2, j)] : 0.0;
-                double q_NN = has_NN ? u_lim[mesh.u_idx(i, j + 2)] : 0.0;
-                double q_SS = has_SS ? u_lim[mesh.u_idx(i, j - 2)] : 0.0;
+                bool has_EE = (i + 2 <= mesh.nx_local + 1) || (i + 2 == mesh.nx_local + 2 && tvd_ring.has_right_ring);
+                bool has_WW = (i - 2 >= 0) || (i - 2 == -1 && tvd_ring.has_left_ring);
+                bool has_NN = (j + 2 <= mesh.ny_local + 1) || (j + 2 == mesh.ny_local + 2 && tvd_ring.has_top_ring);
+                bool has_SS = (j - 2 >= 0) || (j - 2 == -1 && tvd_ring.has_bot_ring);
+                double q_EE = (i + 2 <= mesh.nx_local + 1) ? u_lim[mesh.u_idx(i + 2, j)] : (has_EE ? tvd_ring.u_p2_y[j] : 0.0);
+                double q_WW = (i - 2 >= 0) ? u_lim[mesh.u_idx(i - 2, j)] : (has_WW ? tvd_ring.u_m1_y[j] : 0.0);
+                double q_NN = (j + 2 <= mesh.ny_local + 1) ? u_lim[mesh.u_idx(i, j + 2)] : (has_NN ? tvd_ring.u_p2_x[i] : 0.0);
+                double q_SS = (j - 2 >= 0) ? u_lim[mesh.u_idx(i, j - 2)] : (has_SS ? tvd_ring.u_m1_x[i] : 0.0);
 
                 double flux_E = conv_face_flux(conv_scheme_id, F_E, u_P, u_E, q_W, q_P, q_E, q_EE, true, has_EE);
                 double flux_W = conv_face_flux(conv_scheme_id, F_W, u_W, u_P, q_WW, q_W, q_P, q_E, has_WW, true);
@@ -485,7 +581,8 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
             if (has_obs && is_u_face_in_obstacle(i, j)) {
                 double perm = get_u_obstacle_perm(i, j);
                 if (perm > 1.0e-12) {
-                    double mu_u = 0.5 * (fields_old.mu[mesh.cell_idx(i - 1, j)] + fields_old.mu[mesh.cell_idx(i, j)]);
+                    double mu_u = 0.5 * (laminar_mu_cell(fields_old, mesh.cell_idx(i - 1, j)) +
+                                         laminar_mu_cell(fields_old, mesh.cell_idx(i, j)));
                     val += (mu_u / perm) * dvol * tf.u[mesh.u_idx(i, j)];
                 }
             }
@@ -548,14 +645,14 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
                 double q_N = v_lim[mesh.v_idx(i, j + 1)];
                 double q_S = v_lim[mesh.v_idx(i, j - 1)];
 
-                bool has_EE = (i + 2 <= mesh.nx_local + 1);
-                bool has_WW = (i - 2 >= 0);
-                bool has_NN = (j + 2 <= mesh.ny_local + 1);
-                bool has_SS = (j - 2 >= 0);
-                double q_EE = has_EE ? v_lim[mesh.v_idx(i + 2, j)] : 0.0;
-                double q_WW = has_WW ? v_lim[mesh.v_idx(i - 2, j)] : 0.0;
-                double q_NN = has_NN ? v_lim[mesh.v_idx(i, j + 2)] : 0.0;
-                double q_SS = has_SS ? v_lim[mesh.v_idx(i, j - 2)] : 0.0;
+                bool has_EE = (i + 2 <= mesh.nx_local + 1) || (i + 2 == mesh.nx_local + 2 && tvd_ring.has_right_ring);
+                bool has_WW = (i - 2 >= 0) || (i - 2 == -1 && tvd_ring.has_left_ring);
+                bool has_NN = (j + 2 <= mesh.ny_local + 1) || (j + 2 == mesh.ny_local + 2 && tvd_ring.has_top_ring);
+                bool has_SS = (j - 2 >= 0) || (j - 2 == -1 && tvd_ring.has_bot_ring);
+                double q_EE = (i + 2 <= mesh.nx_local + 1) ? v_lim[mesh.v_idx(i + 2, j)] : (has_EE ? tvd_ring.v_p2_y[j] : 0.0);
+                double q_WW = (i - 2 >= 0) ? v_lim[mesh.v_idx(i - 2, j)] : (has_WW ? tvd_ring.v_m1_y[j] : 0.0);
+                double q_NN = (j + 2 <= mesh.ny_local + 1) ? v_lim[mesh.v_idx(i, j + 2)] : (has_NN ? tvd_ring.v_p2_x[i] : 0.0);
+                double q_SS = (j - 2 >= 0) ? v_lim[mesh.v_idx(i, j - 2)] : (has_SS ? tvd_ring.v_m1_x[i] : 0.0);
 
                 double flux_E = conv_face_flux(conv_scheme_id, F_E, v_P, v_E, q_W, q_P, q_E, q_EE, true, has_EE);
                 double flux_W = conv_face_flux(conv_scheme_id, F_W, v_W, v_P, q_WW, q_W, q_P, q_E, has_WW, true);
@@ -622,7 +719,8 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
             if (in_obs) {
                 double perm = get_v_obstacle_perm(i, j);
                 if (perm > 1.0e-12) {
-                    double mu_v = 0.5 * (fields_old.mu[mesh.cell_idx(i, j - 1)] + fields_old.mu[mesh.cell_idx(i, j)]);
+                    double mu_v = 0.5 * (laminar_mu_cell(fields_old, mesh.cell_idx(i, j - 1)) +
+                                         laminar_mu_cell(fields_old, mesh.cell_idx(i, j)));
                     val += (mu_v / perm) * dvol * tf.v[mesh.v_idx(i, j)];
                 }
             }
@@ -786,6 +884,10 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
                         double h = mesh.ly;
                         // Calcul et assignation numérique
                         u_bc = 6.0 * bc.left.u_mean * y * (h - y) / (h * h);
+                    } else if (bc.left.profile == "JET_INLET") {
+                        double yc_j = (bc.left.jet_center > 0.0) ? bc.left.jet_center : 0.5 * mesh.ly;
+                        double half_w = (bc.left.jet_width > 0.0) ? 0.5 * bc.left.jet_width : 0.04;
+                        u_bc = (std::abs(mesh.yc(j) - yc_j) <= half_w) ? bc.left.u_val : 0.0;
                     } else {
                         // Calcul et assignation numérique
                         u_bc = bc.left.u_val;
@@ -899,6 +1001,11 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
             if (j == 1 && mesh.is_boundary_bottom && (bc.bottom.type == BCType::DIRICHLET || bc.bottom.type == BCType::FREE_SLIP)) {
                 // Déclaration de variable typée
                 double v_bc = (bc.bottom.type == BCType::DIRICHLET) ? bc.bottom.v_val : 0.0;
+                if (bc.bottom.type == BCType::DIRICHLET && bc.bottom.profile == "JET_INLET") {
+                    double xc_b = (bc.bottom.jet_center > 0.0) ? bc.bottom.jet_center : 0.5 * mesh.lx;
+                    double hw_b = (bc.bottom.jet_width > 0.0) ? 0.5 * bc.bottom.jet_width : 0.04;
+                    v_bc = (std::abs(mesh.xc(i) - xc_b) <= hw_b) ? bc.bottom.v_val : 0.0;
+                }
                 // Calcul et assignation numérique
                 rhs[dof] = diag_bc * v_bc;
                 continue;
@@ -957,12 +1064,23 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
                                         fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
                 val += rho_v * (u_face * dv_dx + v_n * dv_dy) * dvol;
             }
-            // Poussée d'Archimède Boussinesq (incompressible uniquement ; déjà incluse via rho(p,T) en compressible)
+            // Poussée d'Archimède Boussinesq thermique (incompressible uniquement ; déjà incluse via rho(p,T) en compressible)
             if (enable_energy && !compressible) {
                 // Déclaration de variable typée
                 double T_v = 0.5 * (fields.T[mesh.cell_idx(i, j)] + fields.T[mesh.cell_idx(i, j - 1)]);
+                double b_sign = turbulence.fix_thermal_boussinesq_sign ? -1.0 : 1.0;
                 // Calcul et assignation numérique
-                val += rho_v * beta * (T_v - T_ref) * gy * dvol;
+                val += b_sign * rho_v * beta * (T_v - T_ref) * gy * dvol;
+            }
+            // Poussée d'Archimède sédimentaire Boussinesq (Palier P3, confinée à la phase aqueuse)
+            if (sediment.enabled && sediment.buoyancy_mode == "BOUSSINESQ" && !compressible && !fields.S.empty()) {
+                double c_dn = enable_two_phase ? std::clamp(fields.C[mesh.cell_idx(i, j - 1)], 0.0, 1.0) : 1.0;
+                double c_up = enable_two_phase ? std::clamp(fields.C[mesh.cell_idx(i, j)],     0.0, 1.0) : 1.0;
+                if (!enable_two_phase || !sediment.phase_confined || std::min(c_dn, c_up) >= sediment.water_threshold) {
+                    double c_v = 0.5 * (c_dn + c_up);
+                    double s_v = 0.5 * (fields.S[mesh.cell_idx(i, j)] + fields.S[mesh.cell_idx(i, j - 1)]);
+                    val += c_v * fluid1.rho * effective_beta_s() * (s_v - sediment.S_ref) * gy * dvol;
+                }
             }
             // Calcul et assignation numérique
             val += fields.F_sigma_y[mesh.v_idx(i, j)] * dvol;
@@ -1071,9 +1189,12 @@ void NavierStokesSolver::compute_adaptative_r_al(FlowFields& fields, double dt) 
     double u_max = MpiComm::global_max(mesh, local_u_max);
     double p_max = MpiComm::global_max(mesh, local_p_max);
 
-    // Vitesse de référence u0 avec garde-fou physique si démarrage au repos (u_max == 0)
+    // Vitesse de référence u0 avec garde-fou physique si démarrage/équilibre au repos (u_max <= résidu machine)
     double u0 = (u0_ref > 0.0) ? u0_ref : u_max;
-    if (u0 < 1.0e-12) {
+    const double u_rest_tol = (g_norm > 0.0 && u0_ref <= 0.0)
+        ? 1.0e-7 * std::max(1.0, std::sqrt(g_norm * L0))
+        : 1.0e-12;
+    if (u0 < u_rest_tol) {
         double u_grav = (g_norm > 0.0) ? std::sqrt(g_norm * L0) : 0.0;
         double mu_max = std::max(fluid1.mu, fluid2.mu);
         double u_cap  = (sigma_surf > 0.0 && mu_max > 1.0e-30) ? (sigma_surf / mu_max) : 0.0;
@@ -1585,7 +1706,8 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
             if (is_u_face_in_obstacle(i, j)) {
                 double perm = get_u_obstacle_perm(i, j);
                 if (perm > 1.0e-12) {
-                    double mu_u = 0.5 * (fields.mu[mesh.cell_idx(i - 1, j)] + fields.mu[mesh.cell_idx(i, j)]);
+                    double mu_u = 0.5 * (laminar_mu_cell(fields, mesh.cell_idx(i - 1, j)) +
+                                         laminar_mu_cell(fields, mesh.cell_idx(i, j)));
                     brink = (mu_u / perm) * dvol;
                 }
             }
@@ -1732,7 +1854,8 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
             if (is_v_face_in_obstacle(i, j)) {
                 double perm = get_v_obstacle_perm(i, j);
                 if (perm > 1.0e-12) {
-                    double mu_v = 0.5 * (fields.mu[mesh.cell_idx(i, j - 1)] + fields.mu[mesh.cell_idx(i, j)]);
+                    double mu_v = 0.5 * (laminar_mu_cell(fields, mesh.cell_idx(i, j - 1)) +
+                                         laminar_mu_cell(fields, mesh.cell_idx(i, j)));
                     brink = (mu_v / perm) * dvol;
                 }
             }
@@ -1921,6 +2044,23 @@ void NavierStokesSolver::solve_energy(FlowFields& fields, double dt) const {
     std::vector<double> bnd_S(n_cells, 0.0);
     std::vector<double> bnd_N(n_cells, 0.0);
 
+    std::vector<double> k_eff;
+    const bool use_turb_k = (turbulence.enabled && !fields.mu_t.empty());
+    if (use_turb_k) {
+        const double inv_prt = 1.0 / std::max(1.0e-6, turbulence.Pr_t);
+        k_eff.resize(fields.T.size(), k_thermal);
+        for (size_t k = 0; k < fields.T.size(); ++k) {
+            k_eff[k] = k_thermal + Cp * fields.mu_t[k] * inv_prt;
+        }
+        MpiComm::sync_cell_scalar(mesh, k_eff);
+    }
+    auto face_k = [&](int c1, int c2) -> double {
+        if (!use_turb_k) return k_thermal;
+        double k1 = k_eff[c1], k2 = k_eff[c2];
+        double denom = k1 + k2;
+        return (denom > 1.0e-30) ? (2.0 * k1 * k2 / denom) : 0.0;
+    };
+
     // Boucle spatiale sur les cellules locales selon l'axe vertical Y (ordonnées)
     for (int j = 1; j <= ny; ++j) {
         // Boucle spatiale sur les cellules locales selon l'axe horizontal X (abscisses)
@@ -1936,25 +2076,25 @@ void NavierStokesSolver::solve_energy(FlowFields& fields, double dt) const {
 
             // Flux x-Est
             double u_e = fields.u[mesh.u_idx(i + 1, j)];
-            double d_e = k_thermal * dy / dx;
+            double d_e = face_k(mesh.cell_idx(i, j), mesh.cell_idx(i + 1, j)) * dy / dx;
             double rho_e = (i < nx || !mesh.is_boundary_right) ? 0.5 * (rho_loc + fields.rho[mesh.cell_idx(i + 1, j)]) : rho_loc;
             double conv_e = rho_e * Cp * u_e * dy * 0.5;
 
             // Flux x-Ouest
             double u_w = fields.u[mesh.u_idx(i, j)];
-            double d_w = k_thermal * dy / dx;
+            double d_w = face_k(mesh.cell_idx(i, j), mesh.cell_idx(i - 1, j)) * dy / dx;
             double rho_w = (i > 1 || !mesh.is_boundary_left) ? 0.5 * (fields.rho[mesh.cell_idx(i - 1, j)] + rho_loc) : rho_loc;
             double conv_w = rho_w * Cp * u_w * dy * 0.5;
 
             // Flux y-Nord
             double v_n = fields.v[mesh.v_idx(i, j + 1)];
-            double d_n = k_thermal * dx / dy;
+            double d_n = face_k(mesh.cell_idx(i, j), mesh.cell_idx(i, j + 1)) * dx / dy;
             double rho_n = (j < ny || !mesh.is_boundary_top) ? 0.5 * (rho_loc + fields.rho[mesh.cell_idx(i, j + 1)]) : rho_loc;
             double conv_n = rho_n * Cp * v_n * dx * 0.5;
 
             // Flux y-Sud
             double v_s = fields.v[mesh.v_idx(i, j)];
-            double d_s = k_thermal * dx / dy;
+            double d_s = face_k(mesh.cell_idx(i, j), mesh.cell_idx(i, j - 1)) * dx / dy;
             double rho_s = (j > 1 || !mesh.is_boundary_bottom) ? 0.5 * (fields.rho[mesh.cell_idx(i, j - 1)] + rho_loc) : rho_loc;
             double conv_s = rho_s * Cp * v_s * dx * 0.5;
 

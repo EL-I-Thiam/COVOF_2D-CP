@@ -141,6 +141,19 @@ static void parse_single_bc(const std::string& block, BoundaryCondition& bc) {
     bc.T_type = parse_bc_type(get_string(block, "T_type", "NEUMANN"));
     // Calcul et assignation numérique
     bc.T_val = get_double(block, "T", 0.0);
+    // Paramètres scalaires dédiés P2
+    bc.phi_type     = parse_bc_type(get_string(block, "phi_type", "NEUMANN"));
+    bc.phi_val      = get_double(block, "phi", 0.0);
+    bc.phi_profile  = get_string(block, "phi_profile", "UNIFORM");
+    bc.phi_center   = get_double(block, "phi_center", bc.jet_center);
+    bc.phi_width    = get_double(block, "phi_width", bc.jet_width);
+    bc.water_height = get_double(block, "water_height", -1.0);
+    // Paramètres sédimentaires dédiés P3
+    bc.S_type       = parse_bc_type(get_string(block, "S_type", "NEUMANN"));
+    bc.S_val        = get_double(block, "S", 0.0);
+    bc.S_profile    = get_string(block, "S_profile", "UNIFORM");
+    bc.S_center     = get_double(block, "S_center", bc.jet_center);
+    bc.S_width      = get_double(block, "S_width", bc.jet_width);
 }
 
 // Déclaration de variable typée
@@ -578,6 +591,190 @@ bool Config::load_from_json(const std::string& filepath) {
         }
     }
 
+    // 10. Transport scalaire VSM-CVI et benchmark rotation solide (Palier P1)
+    std::string vsm_block = extract_value(json, "vsm");
+    if (!vsm_block.empty()) {
+        vsm.enabled             = get_bool(vsm_block, "enabled", vsm.enabled);
+        vsm.ppdpc               = get_int(vsm_block, "ppdpc", vsm.ppdpc);
+        vsm.advection_scheme    = get_string(vsm_block, "advection_scheme", vsm.advection_scheme);
+        vsm.time_splitting      = get_string(vsm_block, "time_splitting", vsm.time_splitting);
+        vsm.diffusion_time      = get_string(vsm_block, "diffusion_time", vsm.diffusion_time);
+        vsm.reseeding_mode      = get_string(vsm_block, "reseeding_mode", vsm.reseeding_mode);
+        vsm.max_per_quadrant    = get_int(vsm_block, "max_per_quadrant", vsm.max_per_quadrant);
+        vsm.write_particles_vtk = get_bool(vsm_block, "write_particles_vtk", vsm.write_particles_vtk);
+    }
+
+    std::string srot_block = extract_value(json, "scalar_rotation");
+    if (!srot_block.empty()) {
+        scalar_rotation.omega         = get_double(srot_block, "omega", scalar_rotation.omega);
+        scalar_rotation.rot_center_x  = get_double(srot_block, "rot_center_x", scalar_rotation.rot_center_x);
+        scalar_rotation.rot_center_y  = get_double(srot_block, "rot_center_y", scalar_rotation.rot_center_y);
+        scalar_rotation.peak_center_x = get_double(srot_block, "peak_center_x", scalar_rotation.peak_center_x);
+        scalar_rotation.peak_center_y = get_double(srot_block, "peak_center_y", scalar_rotation.peak_center_y);
+        scalar_rotation.peak_radius   = get_double(srot_block, "peak_radius", scalar_rotation.peak_radius);
+        scalar_rotation.diffusivity   = get_double(srot_block, "diffusivity", scalar_rotation.diffusivity);
+        scalar_rotation.dom_radius    = get_double(srot_block, "dom_radius", scalar_rotation.dom_radius);
+        scalar_rotation.bessel_modes  = get_int(srot_block, "bessel_modes", scalar_rotation.bessel_modes);
+        scalar_rotation.scheme        = get_string(srot_block, "scheme", scalar_rotation.scheme);
+    }
+
+    // 11. Transport scalaire générique couplé Navier-Stokes / VOF / Brinkman (Palier P2)
+    std::string st_block = extract_value(json, "scalar_transport");
+    if (!st_block.empty()) {
+        scalar_transport.enabled                = get_bool(st_block, "enabled", scalar_transport.enabled);
+        scalar_transport.field_name             = get_string(st_block, "field_name", scalar_transport.field_name);
+        scalar_transport.scheme                 = get_string(st_block, "scheme", scalar_transport.scheme);
+        scalar_transport.diffusivity            = get_double(st_block, "diffusivity", scalar_transport.diffusivity);
+        scalar_transport.phase_confined         = get_bool(st_block, "phase_confined", scalar_transport.phase_confined);
+        scalar_transport.water_threshold        = get_double(st_block, "water_threshold", scalar_transport.water_threshold);
+        scalar_transport.mask_obstacles         = get_bool(st_block, "mask_obstacles", scalar_transport.mask_obstacles);
+        scalar_transport.drop_outflow_particles = get_bool(st_block, "drop_outflow_particles", scalar_transport.drop_outflow_particles);
+        scalar_transport.write_diagnostics      = get_bool(st_block, "write_diagnostics", scalar_transport.write_diagnostics);
+        scalar_transport.ic_value               = get_double(st_block, "ic_value", scalar_transport.ic_value);
+        scalar_transport.ic_type                = get_string(st_block, "ic_type", scalar_transport.ic_type);
+        scalar_transport.ic_x0                  = get_double(st_block, "ic_x0", scalar_transport.ic_x0);
+        scalar_transport.ic_y0                  = get_double(st_block, "ic_y0", scalar_transport.ic_y0);
+        scalar_transport.ic_x1                  = get_double(st_block, "ic_x1", scalar_transport.ic_x1);
+        scalar_transport.ic_y1                  = get_double(st_block, "ic_y1", scalar_transport.ic_y1);
+        scalar_transport.ic_xc                  = get_double(st_block, "ic_xc", scalar_transport.ic_xc);
+        scalar_transport.ic_yc                  = get_double(st_block, "ic_yc", scalar_transport.ic_yc);
+        scalar_transport.ic_radius              = get_double(st_block, "ic_radius", scalar_transport.ic_radius);
+
+        scalar_transport.station_x.clear();
+        std::string stn_arr = extract_value(st_block, "station_x");
+        if (!stn_arr.empty()) {
+            std::string inner = stn_arr;
+            std::replace(inner.begin(), inner.end(), '[', ' ');
+            std::replace(inner.begin(), inner.end(), ']', ' ');
+            std::replace(inner.begin(), inner.end(), ',', ' ');
+            std::istringstream iss_st(inner);
+            double xv = 0.0;
+            while (iss_st >> xv) scalar_transport.station_x.push_back(xv);
+        }
+
+        scalar_transport.sources.clear();
+        std::string src_arr = extract_value(st_block, "sources");
+        if (!src_arr.empty()) {
+            size_t pos = 0;
+            while ((pos = src_arr.find('{', pos)) != std::string::npos) {
+                size_t end_pos = src_arr.find('}', pos);
+                if (end_pos == std::string::npos) break;
+                std::string sb = src_arr.substr(pos, end_pos - pos + 1);
+                ScalarSourceConfig sc_item;
+                sc_item.type    = get_string(sb, "type", sc_item.type);
+                sc_item.x0      = get_double(sb, "x0", sc_item.x0);
+                sc_item.y0      = get_double(sb, "y0", sc_item.y0);
+                sc_item.x1      = get_double(sb, "x1", sc_item.x1);
+                sc_item.y1      = get_double(sb, "y1", sc_item.y1);
+                sc_item.xc      = get_double(sb, "xc", sc_item.xc);
+                sc_item.yc      = get_double(sb, "yc", sc_item.yc);
+                sc_item.radius  = get_double(sb, "radius", sc_item.radius);
+                sc_item.rate    = get_double(sb, "rate", sc_item.rate);
+                sc_item.t_start = get_double(sb, "t_start", sc_item.t_start);
+                sc_item.t_end   = get_double(sb, "t_end", sc_item.t_end);
+                scalar_transport.sources.push_back(sc_item);
+                pos = end_pos + 1;
+            }
+        }
+    }
+
+    // 12. Transport sédimentaire actif et courants de turbidité (Palier P3)
+    std::string sed_block = extract_value(json, "sediment");
+    if (!sed_block.empty()) {
+        sediment.enabled                = get_bool(sed_block, "enabled", sediment.enabled);
+        sediment.field_name             = get_string(sed_block, "field_name", sediment.field_name);
+        sediment.scheme                 = get_string(sed_block, "scheme", sediment.scheme);
+        sediment.buoyancy_mode          = get_string(sed_block, "buoyancy_mode", sediment.buoyancy_mode);
+        sediment.settling_model         = get_string(sed_block, "settling_model", sediment.settling_model);
+        sediment.settling_splitting     = get_string(sed_block, "settling_splitting", sediment.settling_splitting);
+        sediment.viscosity_model        = get_string(sed_block, "viscosity_model", sediment.viscosity_model);
+        sediment.rho_s                  = get_double(sed_block, "rho_s", sediment.rho_s);
+        sediment.beta_s                 = get_double(sed_block, "beta_s", sediment.beta_s);
+        sediment.S_ref                  = get_double(sed_block, "S_ref", sediment.S_ref);
+        sediment.S_max                  = get_double(sed_block, "S_max", sediment.S_max);
+        sediment.rz_exponent            = get_double(sed_block, "rz_exponent", sediment.rz_exponent);
+        sediment.w_s0                   = get_double(sed_block, "w_s0", sediment.w_s0);
+        sediment.diffusivity            = get_double(sed_block, "diffusivity", sediment.diffusivity);
+        sediment.bed_flux_enabled       = get_bool(sed_block, "bed_flux_enabled", sediment.bed_flux_enabled);
+        sediment.deposit_on_obstacles   = get_bool(sed_block, "deposit_on_obstacles", sediment.deposit_on_obstacles);
+        sediment.tau_cd                 = get_double(sed_block, "tau_cd", sediment.tau_cd);
+        sediment.tau_ce                 = get_double(sed_block, "tau_ce", sediment.tau_ce);
+        sediment.M_e                    = get_double(sed_block, "M_e", sediment.M_e);
+        sediment.erodible_infinite_bed  = get_bool(sed_block, "erodible_infinite_bed", sediment.erodible_infinite_bed);
+        sediment.initial_bed_mass       = get_double(sed_block, "initial_bed_mass", sediment.initial_bed_mass);
+        sediment.phase_confined         = get_bool(sed_block, "phase_confined", sediment.phase_confined);
+        sediment.water_threshold        = get_double(sed_block, "water_threshold", sediment.water_threshold);
+        sediment.mask_obstacles         = get_bool(sed_block, "mask_obstacles", sediment.mask_obstacles);
+        sediment.drop_outflow_particles = get_bool(sed_block, "drop_outflow_particles", sediment.drop_outflow_particles);
+        sediment.write_diagnostics      = get_bool(sed_block, "write_diagnostics", sediment.write_diagnostics);
+        sediment.ic_type                = get_string(sed_block, "ic_type", sediment.ic_type);
+        sediment.ic_value               = get_double(sed_block, "ic_value", sediment.ic_value);
+        sediment.ic_x0                  = get_double(sed_block, "ic_x0", sediment.ic_x0);
+        sediment.ic_y0                  = get_double(sed_block, "ic_y0", sediment.ic_y0);
+        sediment.ic_x1                  = get_double(sed_block, "ic_x1", sediment.ic_x1);
+        sediment.ic_y1                  = get_double(sed_block, "ic_y1", sediment.ic_y1);
+        sediment.ic_xc                  = get_double(sed_block, "ic_xc", sediment.ic_xc);
+        sediment.ic_yc                  = get_double(sed_block, "ic_yc", sediment.ic_yc);
+        sediment.ic_radius              = get_double(sed_block, "ic_radius", sediment.ic_radius);
+
+        sediment.station_x.clear();
+        std::string stn_arr = extract_value(sed_block, "station_x");
+        if (!stn_arr.empty()) {
+            std::string inner = stn_arr;
+            std::replace(inner.begin(), inner.end(), '[', ' ');
+            std::replace(inner.begin(), inner.end(), ']', ' ');
+            std::replace(inner.begin(), inner.end(), ',', ' ');
+            std::istringstream iss_st(inner);
+            double xv = 0.0;
+            while (iss_st >> xv) sediment.station_x.push_back(xv);
+        }
+
+        sediment.sources.clear();
+        std::string src_arr = extract_value(sed_block, "sources");
+        if (!src_arr.empty()) {
+            size_t pos = 0;
+            while ((pos = src_arr.find('{', pos)) != std::string::npos) {
+                size_t end_pos = src_arr.find('}', pos);
+                if (end_pos == std::string::npos) break;
+                std::string sb = src_arr.substr(pos, end_pos - pos + 1);
+                ScalarSourceConfig sc_item;
+                sc_item.type    = get_string(sb, "type", sc_item.type);
+                sc_item.x0      = get_double(sb, "x0", sc_item.x0);
+                sc_item.y0      = get_double(sb, "y0", sc_item.y0);
+                sc_item.x1      = get_double(sb, "x1", sc_item.x1);
+                sc_item.y1      = get_double(sb, "y1", sc_item.y1);
+                sc_item.xc      = get_double(sb, "xc", sc_item.xc);
+                sc_item.yc      = get_double(sb, "yc", sc_item.yc);
+                sc_item.radius  = get_double(sb, "radius", sc_item.radius);
+                sc_item.rate    = get_double(sb, "rate", sc_item.rate);
+                sc_item.t_start = get_double(sb, "t_start", sc_item.t_start);
+                sc_item.t_end   = get_double(sb, "t_end", sc_item.t_end);
+                sediment.sources.push_back(sc_item);
+                pos = end_pos + 1;
+            }
+        }
+    }
+
+    std::string turb_block = extract_value(json, "turbulence");
+    if (!turb_block.empty()) {
+        turbulence.enabled                     = get_bool(turb_block, "enabled", turbulence.enabled);
+        turbulence.model                       = get_string(turb_block, "model", turbulence.model);
+        turbulence.C_s                         = get_double(turb_block, "C_s", turbulence.C_s);
+        turbulence.C_w                         = get_double(turb_block, "C_w", turbulence.C_w);
+        turbulence.C_v                         = get_double(turb_block, "C_v", turbulence.C_v);
+        turbulence.Pr_t                        = get_double(turb_block, "Pr_t", turbulence.Pr_t);
+        turbulence.Sc_t_phi                    = get_double(turb_block, "Sc_t_phi", turbulence.Sc_t_phi);
+        turbulence.Sc_t_S                      = get_double(turb_block, "Sc_t_S", turbulence.Sc_t_S);
+        turbulence.wall_damping                = get_string(turb_block, "wall_damping", turbulence.wall_damping);
+        turbulence.two_phase_water_only        = get_bool(turb_block, "two_phase_water_only", turbulence.two_phase_water_only);
+        turbulence.buoyancy_damping            = get_bool(turb_block, "buoyancy_damping", turbulence.buoyancy_damping);
+        turbulence.u_star                      = get_double(turb_block, "u_star", turbulence.u_star);
+        turbulence.channel_height              = get_double(turb_block, "channel_height", turbulence.channel_height);
+        turbulence.wall_stress_model           = get_string(turb_block, "wall_stress_model", turbulence.wall_stress_model);
+        turbulence.bed_Cd                      = get_double(turb_block, "bed_Cd", turbulence.bed_Cd);
+        turbulence.fix_thermal_boussinesq_sign = get_bool(turb_block, "fix_thermal_boussinesq_sign", turbulence.fix_thermal_boussinesq_sign);
+    }
+
     // Retour de fonction
     return true;
 }
@@ -671,6 +868,41 @@ void Config::print() const {
                       << solver.type << " / " << (solver.use_precond ? solver.precond_type : "NONE")
                       << ") : risque de saturation ou de divergence.\n";
         }
+    }
+    if (mode == "SCALAR_ROTATION" || vsm.enabled) {
+        std::cout << " Transport Scalaire P1 : scheme=" << scalar_rotation.scheme
+                  << ", Gamma=" << scalar_rotation.diffusivity << " m^2/s"
+                  << " | VSM=" << (vsm.enabled ? "Oui" : "Non");
+        if (vsm.enabled) {
+            std::cout << " (ppdpc=" << vsm.ppdpc
+                      << ", adv=" << vsm.advection_scheme
+                      << ", split=" << vsm.time_splitting
+                      << ", diff=" << vsm.diffusion_time
+                      << ", reseed=" << vsm.reseeding_mode << ")";
+        }
+        std::cout << "\n";
+    }
+    if (scalar_transport.enabled) {
+        std::cout << " Transport Polluant P2 : scheme=" << scalar_transport.scheme
+                  << ", Gamma=" << scalar_transport.diffusivity << " m^2/s"
+                  << ", phase_confined=" << (scalar_transport.phase_confined ? "Oui" : "Non")
+                  << ", mask_obstacles=" << (scalar_transport.mask_obstacles ? "Oui" : "Non")
+                  << ", sources=" << scalar_transport.sources.size() << "\n";
+    }
+    if (sediment.enabled) {
+        std::cout << " Transport Sediments P3 : scheme=" << sediment.scheme
+                  << ", buoyancy=" << sediment.buoyancy_mode
+                  << ", w_s0=" << sediment.w_s0 << " m/s (" << sediment.settling_model << ")"
+                  << ", Gamma_S=" << sediment.diffusivity << " m^2/s"
+                  << ", bed_flux=" << (sediment.bed_flux_enabled ? "Oui" : "Non") << "\n";
+    }
+    if (turbulence.enabled) {
+        std::cout << " Turbulence LES P4 : model=" << turbulence.model
+                  << ", Sc_t_phi=" << turbulence.Sc_t_phi
+                  << ", Sc_t_S=" << turbulence.Sc_t_S
+                  << ", Pr_t=" << turbulence.Pr_t
+                  << ", damping=" << turbulence.wall_damping
+                  << ", bed_tau=" << turbulence.wall_stress_model << "\n";
     }
     std::cout << " Sorties : Dossier '" << output.output_dir << "', intervalle VTK=" << output.vtk_interval << "\n"
               // Calcul et assignation numérique

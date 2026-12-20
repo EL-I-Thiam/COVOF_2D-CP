@@ -1,11 +1,14 @@
 #include "covof/Simulation.hpp"
 #include "covof/MpiComm.hpp"
+#include "covof/ScalarVsmSolver.hpp"
 #include <iostream>
 #include <iomanip>
 #include <fstream>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <limits>
+#include <chrono>
 
 namespace covof {
 namespace {
@@ -27,6 +30,150 @@ double eval_cas_3_1_exact(double xp, double yp, double a, double b, double f_src
     }
     return poly + w;
 }
+
+inline double bessel_j0(double x) {
+#ifdef __cpp_lib_math_special_functions
+    return std::cyl_bessel_j(0.0, x);
+#else
+    return ::j0(x);
+#endif
+}
+
+inline double bessel_j1(double x) {
+#ifdef __cpp_lib_math_special_functions
+    return std::cyl_bessel_j(1.0, x);
+#else
+    return ::j1(x);
+#endif
+}
+
+inline double bessel_y0(double x) {
+#ifdef __cpp_lib_math_special_functions
+    return std::cyl_neumann(0.0, x);
+#else
+    return ::y0(x);
+#endif
+}
+
+inline double bessel_y1(double x) {
+#ifdef __cpp_lib_math_special_functions
+    return std::cyl_neumann(1.0, x);
+#else
+    return ::y1(x);
+#endif
+}
+
+inline void struve_h0_h1(double x, double& h0, double& h1) {
+    if (x <= 0.0) {
+        h0 = 0.0;
+        h1 = 0.0;
+        return;
+    }
+    if (x <= 18.0) {
+        const double x2 = x * x;
+        double t0 = (2.0 / M_PI) * x;
+        double s0 = t0;
+        for (int k = 1; k < 200; ++k) {
+            double den = static_cast<double>(2 * k + 1);
+            t0 = -t0 * x2 / (den * den);
+            s0 += t0;
+            if (std::abs(t0) <= 1.0e-16 * std::abs(s0)) break;
+        }
+        double t1 = (2.0 / (3.0 * M_PI)) * x2;
+        double s1 = t1;
+        for (int k = 1; k < 200; ++k) {
+            double d1 = static_cast<double>(2 * k + 1);
+            double d2 = static_cast<double>(2 * k + 3);
+            t1 = -t1 * x2 / (d1 * d2);
+            s1 += t1;
+            if (std::abs(t1) <= 1.0e-16 * std::abs(s1)) break;
+        }
+        h0 = s0;
+        h1 = s1;
+    } else {
+        const double inv_x2 = 1.0 / (x * x);
+        double term0 = 1.0 / x;
+        double sum0 = term0;
+        for (int k = 1; k < 25; ++k) {
+            double c = static_cast<double>(2 * k - 1);
+            double nxt = -term0 * (c * c) * inv_x2;
+            if (std::abs(nxt) > std::abs(term0)) break;
+            term0 = nxt;
+            sum0 += term0;
+            if (std::abs(term0) < 1.0e-16) break;
+        }
+        h0 = bessel_y0(x) + (2.0 / M_PI) * sum0;
+
+        double sum1 = 1.0;
+        double term1 = inv_x2;
+        sum1 += term1;
+        for (int k = 2; k < 25; ++k) {
+            double c1 = static_cast<double>(2 * k - 1);
+            double c2 = static_cast<double>(2 * k - 3);
+            double nxt = -term1 * c1 * c2 * inv_x2;
+            if (std::abs(nxt) > std::abs(term1)) break;
+            term1 = nxt;
+            sum1 += term1;
+            if (std::abs(term1) < 1.0e-16) break;
+        }
+        h1 = bessel_y1(x) + (2.0 / M_PI) * sum1;
+    }
+}
+
+struct ConicalPeakBesselStruve {
+    double r0 = 0.1;
+    double R = 0.5;
+    std::vector<double> lambda;
+    std::vector<double> An;
+
+    void init(double peak_r, double dom_r, int n_modes) {
+        r0 = peak_r;
+        R = dom_r;
+        lambda.resize(n_modes);
+        An.resize(n_modes);
+
+        for (int n = 1; n <= n_modes; ++n) {
+            // Approximation asymptotique de McMahon + Newton-Raphson pour les zéros de J0(alpha) = 0
+            double beta = (static_cast<double>(n) - 0.25) * M_PI;
+            double alpha = beta + 1.0 / (8.0 * beta) - 31.0 / (384.0 * beta * beta * beta);
+            for (int it = 0; it < 10; ++it) {
+                double j0v = bessel_j0(alpha);
+                double j1v = bessel_j1(alpha);
+                double step_nr = j0v / j1v;
+                alpha += step_nr;
+                if (std::abs(step_nr) < 1.0e-15 * alpha) break;
+            }
+            double ln = alpha / R;
+            lambda[n - 1] = ln;
+
+            double x0 = ln * r0;
+            double j0_x0 = bessel_j0(x0);
+            double j1_x0 = bessel_j1(x0);
+            double j1_R  = bessel_j1(alpha);
+            double denom = R * R * j1_R * j1_R;
+
+            double h0 = 0.0, h1 = 0.0;
+            struve_h0_h1(x0, h0, h1);
+
+            double term1 = (2.0 * r0 * j1_x0) / (ln * denom);
+            double bracket = x0 * x0 * j1_x0 - 0.5 * M_PI * x0 * (h0 * j1_x0 - h1 * j0_x0);
+            double term2 = (2.0 * bracket) / (r0 * denom * ln * ln * ln);
+            An[n - 1] = term1 - term2;
+        }
+    }
+
+    double eval(double r, double gamma, double t) const {
+        if (r >= R) return 0.0;
+        double val = 0.0;
+        for (size_t n = 0; n < lambda.size(); ++n) {
+            double ln = lambda[n];
+            double decay = std::exp(-ln * ln * gamma * t);
+            if (decay < 1.0e-18 && n > 20) break;
+            val += An[n] * bessel_j0(ln * r) * decay;
+        }
+        return val;
+    }
+};
 } // namespace
 
 // Déclaration de variable typée
@@ -55,6 +202,31 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
     // 3. Allocation des champs décalés MAC avec halos
     fields.allocate(mesh);
 
+    // Remplissage du masque solide géométrique Brinkman sur 0..nx+1, 0..ny+1
+    std::fill(fields.solid_mask.begin(), fields.solid_mask.end(), 0);
+    if (!config.obstacles.empty()) {
+        for (int j = 0; j <= mesh.ny_local + 1; ++j) {
+            double yc = mesh.yc(j);
+            for (int i = 0; i <= mesh.nx_local + 1; ++i) {
+                double xc = mesh.xc(i);
+                for (const auto& obs : config.obstacles) {
+                    bool inside = false;
+                    if (obs.type == "BOX") {
+                        inside = (xc >= obs.x0 - 1.0e-9 && xc <= obs.x1 + 1.0e-9 &&
+                                  yc >= obs.y0 - 1.0e-9 && yc <= obs.y1 + 1.0e-9);
+                    } else if (obs.type == "CYLINDER") {
+                        double dxo = xc - obs.xc, dyo = yc - obs.yc;
+                        inside = (dxo * dxo + dyo * dyo <= obs.radius * obs.radius);
+                    }
+                    if (inside) {
+                        fields.solid_mask[mesh.cell_idx(i, j)] = 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     if (config.compressible) {
         double p_init_val = (config.init_cond.p_init > 0.0) ? config.init_cond.p_init : 1.01325e5;
         double T_init_val = (config.T_ref > 0.0) ? config.T_ref : 300.0;
@@ -68,6 +240,28 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
     // 4. Initialisation du module d'interface et des conditions initiales
     tracker.init(config);
     tracker.set_initial_condition(mesh, config.init_cond, fields);
+
+    // Initialisation optionnelle d'une vitesse uniforme initiale (ex: canal fluvial u0)
+    if (std::abs(config.init_cond.u) > 0.0 || std::abs(config.init_cond.v) > 0.0) {
+        const int u_nx = mesh.nx_local + (mesh.is_boundary_right ? 1 : 0);
+        const int v_ny = mesh.ny_local + (mesh.is_boundary_top ? 1 : 0);
+        for (int j = 1; j <= mesh.ny_local; ++j) {
+            for (int i = 1; i <= u_nx; ++i) {
+                bool obs = (!fields.solid_mask.empty() &&
+                            (fields.solid_mask[mesh.cell_idx(i - 1, j)] != 0 || fields.solid_mask[mesh.cell_idx(i, j)] != 0));
+                fields.u[mesh.u_idx(i, j)] = obs ? 0.0 : config.init_cond.u;
+            }
+        }
+        for (int j = 1; j <= v_ny; ++j) {
+            for (int i = 1; i <= mesh.nx_local; ++i) {
+                bool obs = (!fields.solid_mask.empty() &&
+                            (fields.solid_mask[mesh.cell_idx(i, j - 1)] != 0 || fields.solid_mask[mesh.cell_idx(i, j)] != 0));
+                fields.v[mesh.v_idx(i, j)] = obs ? 0.0 : config.init_cond.v;
+            }
+        }
+        MpiComm::sync_u(mesh, fields.u);
+        MpiComm::sync_v(mesh, fields.v);
+    }
 
     // Initialisation des conditions aux limites initiales
     MpiComm::apply_boundary_conditions(mesh, config.bc, fields, false);
@@ -316,6 +510,150 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
     // 6. Initialisation de l'exportateur VTK et diagnostics CSV
     vtk_writer.init(mesh, config.output.output_dir, config.output.case_name);
 
+    // 7. Initialisation optionnelle du transport scalaire générique / polluant (Palier P2)
+    if (config.scalar_transport.enabled && config.mode != "SCALAR_ROTATION") {
+        const auto& st = config.scalar_transport;
+        fields.phi.assign(mesh.nx_ghost * mesh.ny_ghost, 0.0);
+        std::vector<int> active_mask;
+        ScalarVsmSolver::compute_active_mask(mesh, fields, st, config.enable_two_phase, active_mask);
+
+        auto phi_ic_fn = [&](double x, double y) -> double {
+            if (st.ic_type == "BOX") {
+                return (x >= st.ic_x0 && x <= st.ic_x1 && y >= st.ic_y0 && y <= st.ic_y1) ? st.ic_value : 0.0;
+            } else if (st.ic_type == "DISK") {
+                double dxp = x - st.ic_xc, dyp = y - st.ic_yc;
+                return (dxp * dxp + dyp * dyp <= st.ic_radius * st.ic_radius) ? st.ic_value : 0.0;
+            } else if (st.ic_type == "UNIFORM") {
+                return st.ic_value;
+            }
+            return 0.0;
+        };
+
+        for (int j = 1; j <= mesh.ny_local; ++j) {
+            double yc = mesh.yc(j);
+            for (int i = 1; i <= mesh.nx_local; ++i) {
+                int idx = mesh.cell_idx(i, j);
+                fields.phi[idx] = (active_mask[idx] != 0) ? phi_ic_fn(mesh.xc(i), yc) : 0.0;
+            }
+        }
+        MpiComm::sync_cell_scalar(mesh, fields.phi);
+        ScalarVsmSolver::apply_scalar_bc_cfg(mesh, config.bc, fields.phi);
+
+        if (st.scheme == "VSM_CVI" || st.scheme == "VSM_BILINEAR" || config.vsm.enabled) {
+            VsmConfig vsm_cfg = config.vsm;
+            vsm_cfg.enabled = true;
+            scalar_vsm_solver.init_particles(mesh, vsm_cfg, phi_ic_fn);
+            for (auto& p : scalar_vsm_solver.particles) {
+                int idx = mesh.cell_idx(p.cell_i, p.cell_j);
+                if (active_mask[idx] == 0) {
+                    p.active = false;
+                    p.phi = 0.0;
+                }
+            }
+            scalar_vsm_solver.particles.erase(
+                std::remove_if(scalar_vsm_solver.particles.begin(), scalar_vsm_solver.particles.end(),
+                               [](const VsmParticle& p) { return !p.active; }),
+                scalar_vsm_solver.particles.end());
+        }
+    }
+
+    // 8. Initialisation optionnelle du transport sédimentaire actif / courants de turbidité (Palier P3)
+    if (config.sediment.enabled && config.mode != "SCALAR_ROTATION") {
+        const auto& sed = config.sediment;
+        const ScalarTransportConfig s_view = ScalarVsmSolver::to_scalar_transport_config(sed);
+        const DomainBC bc_s = ScalarVsmSolver::make_sediment_bc(config.bc);
+
+        fields.S.assign(mesh.nx_ghost * mesh.ny_ghost, 0.0);
+        fields.bed_mass.assign(mesh.nx_ghost, sed.initial_bed_mass);
+        fields.obstacle_bed_mass.assign(mesh.nx_ghost * mesh.ny_ghost, 0.0);
+
+        std::vector<int> active_mask;
+        ScalarVsmSolver::compute_active_mask(mesh, fields, s_view, config.enable_two_phase, active_mask);
+
+        auto sed_ic_fn = [&](double x, double y) -> double {
+            if (sed.ic_type == "BOX") {
+                return (x >= sed.ic_x0 && x <= sed.ic_x1 && y >= sed.ic_y0 && y <= sed.ic_y1) ? sed.ic_value : 0.0;
+            } else if (sed.ic_type == "DISK") {
+                double dxp = x - sed.ic_xc, dyp = y - sed.ic_yc;
+                return (dxp * dxp + dyp * dyp <= sed.ic_radius * sed.ic_radius) ? sed.ic_value : 0.0;
+            } else if (sed.ic_type == "UNIFORM") {
+                return sed.ic_value;
+            } else if (sed.ic_type == "LOCK_EXCHANGE_LEFT") {
+                double x_split = (sed.ic_x1 > 0.0) ? sed.ic_x1 : (0.5 * mesh.lx);
+                return (x <= x_split && y >= sed.ic_y0 && y <= (sed.ic_y1 > 0.0 ? sed.ic_y1 : mesh.ly)) ? sed.ic_value : 0.0;
+            } else if (sed.ic_type == "LOCK_EXCHANGE_RIGHT") {
+                double x_split = (sed.ic_x0 > 0.0) ? sed.ic_x0 : (0.5 * mesh.lx);
+                return (x >= x_split && y >= sed.ic_y0 && y <= (sed.ic_y1 > 0.0 ? sed.ic_y1 : mesh.ly)) ? sed.ic_value : 0.0;
+            } else if (sed.ic_type == "ROUSE_INIT") {
+                double g_eff = std::max(1.0e-12, sed.diffusivity);
+                return sed.ic_value * std::exp(-std::max(0.0, sed.w_s0) * y / g_eff);
+            }
+            return 0.0;
+        };
+
+        for (int j = 1; j <= mesh.ny_local; ++j) {
+            double yc = mesh.yc(j);
+            for (int i = 1; i <= mesh.nx_local; ++i) {
+                int idx = mesh.cell_idx(i, j);
+                fields.S[idx] = (active_mask[idx] != 0) ? sed_ic_fn(mesh.xc(i), yc) : 0.0;
+            }
+        }
+        MpiComm::sync_cell_scalar(mesh, fields.S);
+        ScalarVsmSolver::apply_scalar_bc_cfg(mesh, bc_s, fields.S);
+
+        if (sed.scheme == "VSM_CVI" || sed.scheme == "VSM_BILINEAR" || config.vsm.enabled) {
+            VsmConfig vsm_cfg = config.vsm;
+            vsm_cfg.enabled = true;
+            sediment_vsm_solver.init_particles(mesh, vsm_cfg, sed_ic_fn);
+            for (auto& p : sediment_vsm_solver.particles) {
+                int idx = mesh.cell_idx(p.cell_i, p.cell_j);
+                if (active_mask[idx] == 0) {
+                    p.active = false;
+                    p.phi = 0.0;
+                }
+            }
+            sediment_vsm_solver.particles.erase(
+                std::remove_if(sediment_vsm_solver.particles.begin(), sediment_vsm_solver.particles.end(),
+                               [](const VsmParticle& p) { return !p.active; }),
+                sediment_vsm_solver.particles.end());
+            if (sed.scheme == "VSM_CVI" || sed.scheme == "VSM_BILINEAR") {
+                std::vector<double> init_num(fields.S.size(), 0.0), init_den(fields.S.size(), 0.0);
+                for (const auto& p : sediment_vsm_solver.particles) {
+                    int cidx = mesh.cell_idx(p.cell_i, p.cell_j);
+                    double w = p.wx * p.wy;
+                    init_num[cidx] += p.phi * w;
+                    init_den[cidx] += w;
+                }
+                for (int j = 1; j <= mesh.ny_local; ++j) {
+                    for (int i = 1; i <= mesh.nx_local; ++i) {
+                        int idx = mesh.cell_idx(i, j);
+                        if (active_mask[idx] != 0 && init_den[idx] > 1.0e-30) {
+                            fields.S[idx] = init_num[idx] / init_den[idx];
+                        }
+                    }
+                }
+                MpiComm::sync_cell_scalar(mesh, fields.S);
+                ScalarVsmSolver::apply_scalar_bc_cfg(mesh, bc_s, fields.S);
+            }
+        }
+
+        if (sed.buoyancy_mode == "FULL_DENSITY" || sed.viscosity_model == "KRIEGER_DOUGHERTY") {
+            tracker.update_physical_properties(mesh, fields);
+            ns_solver.assemble_preconditioner_blocks(fields, config.dt);
+            precond->update(fields, config.dt);
+        }
+    }
+
+    // 9. Initialisation optionnelle du champ LES mu_t (Palier P4)
+    if (config.turbulence.enabled && config.mode != "SCALAR_ROTATION") {
+        fields.mu_t.assign(mesh.nx_ghost * mesh.ny_ghost, 0.0);
+        fields.mu_t_node.assign((mesh.nx_ghost + 1) * (mesh.ny_ghost + 1), 0.0);
+        tracker.update_turbulence_viscosity(mesh, fields);
+        tracker.update_physical_properties(mesh, fields);
+        ns_solver.assemble_preconditioner_blocks(fields, config.dt);
+        precond->update(fields, config.dt);
+    }
+
     // Retour de fonction
     return true;
 }
@@ -347,8 +685,9 @@ double Simulation::compute_time_step() const {
     // Déclaration de variable typée
     double global_max_speed = MpiComm::global_max(mesh, local_max_speed);
 
-    // 1. Critère CFL de convection
-    double dt_cfl = config.cfl_max * std::min(mesh.dx, mesh.dy) / global_max_speed;
+    // 1. Critère CFL de convection (incluant vitesse de chute sédimentaire w_s0)
+    double effective_speed = global_max_speed + (config.sediment.enabled ? std::abs(config.sediment.w_s0) : 0.0);
+    double dt_cfl = config.cfl_max * std::min(mesh.dx, mesh.dy) / std::max(1.0e-12, effective_speed);
 
     // 2. Critère capillaire (onde de surface) si tension de surface activée
     double dt_sigma = 1.0e10;
@@ -362,8 +701,24 @@ double Simulation::compute_time_step() const {
         dt_sigma = std::sqrt((rho_sum * h_min * h_min * h_min) / (4.0 * M_PI * config.sigma));
     }
 
+    // 3. Critère d'onde interne de gravité pour courants de turbidité (Palier P3)
+    double dt_buoy = 1.0e10;
+    if (config.sediment.enabled && config.sediment.buoyancy_mode != "NONE" && !fields.S.empty()) {
+        double loc_smax = 0.0;
+        for (int j = 1; j <= mesh.ny_local; ++j) {
+            for (int i = 1; i <= mesh.nx_local; ++i) {
+                loc_smax = std::max(loc_smax, fields.S[mesh.cell_idx(i, j)]);
+            }
+        }
+        double glob_smax = std::max(1.0e-12, MpiComm::global_max(mesh, loc_smax));
+        double g_red = std::abs(config.gy) * std::abs(ns_solver.effective_beta_s()) * glob_smax;
+        if (g_red > 1.0e-12) {
+            dt_buoy = 0.5 * std::sqrt(mesh.dy / g_red);
+        }
+    }
+
     // Déclaration de variable typée
-    double dt_target = std::min(dt_cfl, dt_sigma);
+    double dt_target = std::min({dt_cfl, dt_sigma, dt_buoy});
     // Retour de fonction
     return std::min(config.dt, dt_target);
 }
@@ -388,6 +743,10 @@ void Simulation::run() {
         // Retour de fonction
         return;
     }
+    if (config.mode == "SCALAR_ROTATION") {
+        run_scalar_rotation();
+        return;
+    }
 
     // Déclaration de variable typée
     double t = 0.0;
@@ -406,6 +765,20 @@ void Simulation::run() {
     vtk_writer.write_step(mesh, fields, step, t);
     if (config.vof.use_markers && config.vof.write_markers_vtk) {
         tracker.markers.write_vtk(mesh, config.output.output_dir, config.output.case_name, step);
+    }
+    if (config.scalar_transport.enabled && config.vsm.write_particles_vtk &&
+        (config.scalar_transport.scheme == "VSM_CVI" || config.scalar_transport.scheme == "VSM_BILINEAR" || config.vsm.enabled)) {
+        scalar_vsm_solver.write_vtk(mesh, config.output.output_dir, config.output.case_name, step);
+    }
+    if (config.scalar_transport.enabled && config.scalar_transport.write_diagnostics) {
+        write_scalar_plume_diagnostics(step, t, true);
+    }
+    if (config.sediment.enabled && config.vsm.write_particles_vtk &&
+        (config.sediment.scheme == "VSM_CVI" || config.sediment.scheme == "VSM_BILINEAR" || config.vsm.enabled)) {
+        sediment_vsm_solver.write_vtk(mesh, config.output.output_dir, config.output.case_name + "_sed", step);
+    }
+    if (config.sediment.enabled && config.sediment.write_diagnostics) {
+        write_sediment_diagnostics(step, t, true);
     }
     vtk_writer.write_diagnostics(mesh, fields, step, t, config.dt);
 
@@ -431,6 +804,11 @@ void Simulation::run() {
     std::vector<double> rhs(ns_solver.n_owned_total, 0.0);
     // Déclaration de variable typée
     std::vector<double> u_prev = fields.u;
+    FlowFields fields_stage_n;
+    if (config.scalar_transport.enabled) {
+        fields_stage_n.u.resize(fields.u.size(), 0.0);
+        fields_stage_n.v.resize(fields.v.size(), 0.0);
+    }
 
     // Mesure du temps CPU total
     auto start_time = std::chrono::high_resolution_clock::now();
@@ -488,6 +866,12 @@ void Simulation::run() {
             tracker.advect(mesh, fields, dt);
             // Actualisation des conditions aux limites pour les mailles fantômes
             MpiComm::apply_boundary_conditions(mesh, config.bc, fields, false);
+        }
+
+        // Étape 2.5 : Mise à jour LES mu_t et mu_eff = mu_lam + mu_t (Palier P4)
+        if (config.turbulence.enabled) {
+            tracker.update_turbulence_viscosity(mesh, fields);
+            tracker.update_physical_properties(mesh, fields, (!config.enable_two_phase) && config.compressible);
         }
 
         // 1.9 Calcul du paramètre de pénalité adaptatif r(t, M) (Vincent et al. 2004, Éq. 14)
@@ -560,6 +944,29 @@ void Simulation::run() {
         // 7.5 Mise à jour des propriétés EOS (rho préservé en monophasique SSP-RK3; reconstruit depuis C en diphasique)
         if (config.compressible) {
             tracker.update_physical_properties(mesh, fields, (!config.enable_two_phase) && config.enable_ssp_rk3_momentum);
+        }
+
+        // 7.8 Transport scalaire générique / polluant couplé (Palier P2 + LES P4)
+        if (config.scalar_transport.enabled) {
+            fields_stage_n.u = fields.u_old;
+            fields_stage_n.v = fields.v_old;
+            scalar_vsm_solver.step_coupled(mesh, config.vsm, config.scalar_transport, config.bc,
+                                           config.enable_two_phase, fields_stage_n, fields, t, dt, fields.phi,
+                                           &config.turbulence);
+        }
+
+        // 7.9 Transport sédimentaire actif avec vitesse de chute w_s et flux au lit (Palier P3 + LES P4)
+        if (config.sediment.enabled) {
+            fields_stage_n.u = fields.u_old;
+            fields_stage_n.v = fields.v_old;
+            sediment_vsm_solver.step_sediment(mesh, config.vsm, config.sediment, config.bc,
+                                              config.enable_two_phase, config.gy,
+                                              fields_stage_n, fields, t, dt, fields.S,
+                                              &config.turbulence);
+            if (!config.compressible &&
+                (config.sediment.buoyancy_mode == "FULL_DENSITY" || config.sediment.viscosity_model == "KRIEGER_DOUGHERTY")) {
+                tracker.update_physical_properties(mesh, fields);
+            }
         }
 
         // Calcul et assignation numérique
@@ -645,12 +1052,30 @@ void Simulation::run() {
         if (config.output.write_csv_history) {
             vtk_writer.write_diagnostics(mesh, fields, step, t, dt);
         }
+        if (config.scalar_transport.enabled && config.scalar_transport.write_diagnostics &&
+            ((config.output.log_interval > 0 && step % config.output.log_interval == 0) ||
+             t >= config.t_final - 1.0e-10 * (std::abs(config.t_final) + 1.0))) {
+            write_scalar_plume_diagnostics(step, t, false);
+        }
+        if (config.sediment.enabled && config.sediment.write_diagnostics &&
+            ((config.output.log_interval > 0 && step % config.output.log_interval == 0) ||
+             t >= config.t_final - 1.0e-10 * (std::abs(config.t_final) + 1.0))) {
+            write_sediment_diagnostics(step, t, false);
+        }
 
         // Export des fichiers VTK
         if (step % config.output.vtk_interval == 0 || t >= config.t_final - 1.0e-10 * (std::abs(config.t_final) + 1.0)) {
             vtk_writer.write_step(mesh, fields, step, t);
             if (config.vof.use_markers && config.vof.write_markers_vtk) {
                 tracker.markers.write_vtk(mesh, config.output.output_dir, config.output.case_name, step);
+            }
+            if (config.scalar_transport.enabled && config.vsm.write_particles_vtk &&
+                (config.scalar_transport.scheme == "VSM_CVI" || config.scalar_transport.scheme == "VSM_BILINEAR" || config.vsm.enabled)) {
+                scalar_vsm_solver.write_vtk(mesh, config.output.output_dir, config.output.case_name, step);
+            }
+            if (config.sediment.enabled && config.vsm.write_particles_vtk &&
+                (config.sediment.scheme == "VSM_CVI" || config.sediment.scheme == "VSM_BILINEAR" || config.vsm.enabled)) {
+                sediment_vsm_solver.write_vtk(mesh, config.output.output_dir, config.output.case_name + "_sed", step);
             }
         }
     }
@@ -2237,6 +2662,468 @@ void Simulation::run_vortex_advection() {
     }
 
     vtk_writer.finalize();
+}
+
+void Simulation::run_scalar_rotation() {
+    const auto& sc = config.scalar_rotation;
+    const double omega = sc.omega;
+    const double xc_rot = sc.rot_center_x;
+    const double yc_rot = sc.rot_center_y;
+    const double xp0 = sc.peak_center_x;
+    const double yp0 = sc.peak_center_y;
+    const double r0 = sc.peak_radius;
+    const double gamma = sc.diffusivity;
+    const double T_period = (config.t_final > 0.0) ? config.t_final : (2.0 * M_PI / std::abs(omega));
+    double dt = config.dt;
+
+    if (mesh.rank == 0) {
+        std::cout << "\n========================================================\n"
+                  << "  VERIFICATION P1 : PIC CONIQUE EN ROTATION SOLIDE\n"
+                  << "  Schema  : " << sc.scheme << " | Grille : " << config.nx << " x " << config.ny << "\n"
+                  << "  Gamma   : " << std::scientific << gamma << " m^2/s | T = " << std::fixed << T_period
+                  << " s | dt = " << std::scientific << dt << " s\n"
+                  << "========================================================\n";
+    }
+
+    // 1. Champ de vitesse analytique solénoïdal en rotation solide sur grille MAC
+    const int u_nx = mesh.nx_local + (mesh.is_boundary_right ? 1 : 0);
+    const int v_ny = mesh.ny_local + (mesh.is_boundary_top ? 1 : 0);
+    for (int j = 0; j <= mesh.ny_local + 1; ++j) {
+        double y_c = mesh.yc(j);
+        for (int i = 0; i <= u_nx; ++i) {
+            fields.u[mesh.u_idx(i, j)] = -omega * (y_c - yc_rot);
+        }
+    }
+    for (int j = 0; j <= v_ny; ++j) {
+        for (int i = 0; i <= mesh.nx_local + 1; ++i) {
+            double x_c = mesh.xc(i);
+            fields.v[mesh.v_idx(i, j)] = omega * (x_c - xc_rot);
+        }
+    }
+    MpiComm::sync_u(mesh, fields.u);
+    MpiComm::sync_v(mesh, fields.v);
+    std::fill(fields.rho.begin(), fields.rho.end(), 1.0);
+
+    // 2. Préparation de la solution analytique Bessel-Struve et de la condition initiale conique
+    ConicalPeakBesselStruve exact_sol;
+    exact_sol.init(r0, sc.dom_radius, std::max(50, sc.bessel_modes));
+
+    auto conical_ic = [&](double x, double y) {
+        double r = std::hypot(x - xp0, y - yp0);
+        return (r < r0) ? ((r0 - r) / r0) : 0.0;
+    };
+
+    fields.phi_exact.assign(fields.T.size(), 0.0);
+    fields.phi_err.assign(fields.T.size(), 0.0);
+
+    auto update_exact_fields = [&](double t_eval) {
+        double c_t = std::cos(omega * t_eval);
+        double s_t = std::sin(omega * t_eval);
+        double dxp = xp0 - xc_rot;
+        double dyp = yp0 - yc_rot;
+        double x_p = xc_rot + dxp * c_t - dyp * s_t;
+        double y_p = yc_rot + dxp * s_t + dyp * c_t;
+        for (int j = 1; j <= mesh.ny_local; ++j) {
+            double y = mesh.yc(j);
+            for (int i = 1; i <= mesh.nx_local; ++i) {
+                double x = mesh.xc(i);
+                double r = std::hypot(x - x_p, y - y_p);
+                int idx = mesh.cell_idx(i, j);
+                double p_ex = (t_eval <= 1.0e-14 || gamma <= 0.0) ? conical_ic(x_p + (x - x_p), y_p + (y - y_p))
+                                                                  : exact_sol.eval(r, gamma, t_eval);
+                if (t_eval <= 1.0e-14 || gamma <= 0.0) {
+                    p_ex = (r < r0) ? ((r0 - r) / r0) : 0.0;
+                }
+                fields.phi_exact[idx] = p_ex;
+                fields.phi_err[idx] = std::abs(fields.T[idx] - p_ex);
+            }
+        }
+    };
+
+    std::fill(fields.T.begin(), fields.T.end(), 0.0);
+    for (int j = 1; j <= mesh.ny_local; ++j) {
+        for (int i = 1; i <= mesh.nx_local; ++i) {
+            fields.T[mesh.cell_idx(i, j)] = conical_ic(mesh.xc(i), mesh.yc(j));
+        }
+    }
+    MpiComm::sync_cell_scalar(mesh, fields.T);
+    ScalarVsmSolver::apply_scalar_bc(mesh, config.bc, fields.T);
+    update_exact_fields(0.0);
+
+    // 3. Initialisation du solveur choisi
+    const bool use_vsm = (sc.scheme == "VSM_CVI" || sc.scheme == "VSM_BILINEAR" || config.vsm.enabled);
+    VsmConfig vsm_cfg = config.vsm;
+    if (sc.scheme == "VSM_BILINEAR") {
+        vsm_cfg.enabled = true;
+        vsm_cfg.advection_scheme = "BILINEAR_RK2";
+    } else if (sc.scheme == "VSM_CVI") {
+        vsm_cfg.enabled = true;
+        vsm_cfg.advection_scheme = "CVI_RK2";
+    }
+
+    ScalarVsmSolver vsm_solver;
+    if (use_vsm) {
+        vsm_solver.init_particles(mesh, vsm_cfg, conical_ic);
+    }
+
+    if (sc.scheme == "SOLVE_ENERGY") {
+        ns_solver.enable_energy = true;
+        ns_solver.Cp = 1.0;
+        ns_solver.k_thermal = gamma;
+    }
+
+    // Calcul masse initiale (pour VSM, référence sur l'intégrale initiale des particules P^2/cellule)
+    const double cell_vol = mesh.dx * mesh.dy;
+    double loc_mass_init = 0.0;
+    if (use_vsm) {
+        for (const auto& p : vsm_solver.particles) {
+            if (p.active) loc_mass_init += p.phi * p.wx * p.wy;
+        }
+    } else {
+        for (int j = 1; j <= mesh.ny_local; ++j) {
+            for (int i = 1; i <= mesh.nx_local; ++i) {
+                loc_mass_init += fields.T[mesh.cell_idx(i, j)] * cell_vol;
+            }
+        }
+    }
+    const double global_mass_init = MpiComm::global_sum(mesh, loc_mass_init);
+
+    vtk_writer.write_step(mesh, fields, 0, 0.0);
+    if (use_vsm && vsm_cfg.write_particles_vtk) {
+        vsm_solver.write_vtk(mesh, config.output.output_dir, config.output.case_name, 0);
+    }
+
+    double t = 0.0;
+    int step = 0;
+    long long total_reseeding_ops = 0;
+    auto t_cpu0 = std::chrono::high_resolution_clock::now();
+
+    while (t < T_period - 1.0e-12) {
+        step++;
+        if (t + dt > T_period) dt = T_period - t;
+
+        if (use_vsm) {
+            vsm_solver.step(mesh, vsm_cfg, config.bc, fields, fields, gamma, dt, fields.T);
+            total_reseeding_ops += vsm_solver.last_reseeding_ops;
+        } else if (sc.scheme == "SOLVE_ENERGY") {
+            ns_solver.solve_energy(fields, dt);
+        } else {
+            ScalarVsmSolver::solve_eulerian_ade(mesh, config.bc, fields, gamma, dt, sc.scheme, fields.T);
+        }
+
+        t += dt;
+
+        const bool write_vtk_now = (config.output.vtk_interval > 0 && step % config.output.vtk_interval == 0) ||
+                                   (t >= T_period - 1.0e-12);
+        if (write_vtk_now) {
+            update_exact_fields(t);
+            vtk_writer.write_step(mesh, fields, step, t);
+            if (use_vsm && vsm_cfg.write_particles_vtk) {
+                vsm_solver.write_vtk(mesh, config.output.output_dir, config.output.case_name, step);
+            }
+        }
+
+        if (mesh.rank == 0 && config.output.log_interval > 0 &&
+            (step % config.output.log_interval == 0 || t >= T_period - 1.0e-12)) {
+            std::cout << "  [ScalarRot] Pas " << step << " | t = " << std::fixed << std::setprecision(4) << t
+                      << " s / " << T_period << " s\n";
+        }
+    }
+
+    auto t_cpu1 = std::chrono::high_resolution_clock::now();
+    const double cpu_time = std::chrono::duration<double>(t_cpu1 - t_cpu0).count();
+
+    update_exact_fields(t);
+
+    // 4. Métriques d'erreur et de conservation
+    double loc_l1 = 0.0, loc_l2 = 0.0, loc_linf = 0.0;
+    double loc_ref_l1 = 0.0, loc_ref_l2 = 0.0;
+    double loc_mass_final = 0.0;
+    double loc_phi_min = std::numeric_limits<double>::max();
+    double loc_phi_max = std::numeric_limits<double>::lowest();
+    double loc_ref_max = std::numeric_limits<double>::lowest();
+    const double loc_cells = static_cast<double>(mesh.nx_local * mesh.ny_local);
+
+    for (int j = 1; j <= mesh.ny_local; ++j) {
+        for (int i = 1; i <= mesh.nx_local; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            const double ph = fields.T[idx];
+            const double ex = fields.phi_exact[idx];
+            const double diff = std::abs(ph - ex);
+            loc_l1 += diff;
+            loc_l2 += diff * diff;
+            if (diff > loc_linf) loc_linf = diff;
+            loc_ref_l1 += std::abs(ex);
+            loc_ref_l2 += ex * ex;
+            loc_mass_final += ph * cell_vol;
+            if (ph < loc_phi_min) loc_phi_min = ph;
+            if (ph > loc_phi_max) loc_phi_max = ph;
+            if (ex > loc_ref_max) loc_ref_max = ex;
+        }
+    }
+
+    const double glob_l1 = MpiComm::global_sum(mesh, loc_l1);
+    const double glob_l2 = MpiComm::global_sum(mesh, loc_l2);
+    const double glob_linf = MpiComm::global_max(mesh, loc_linf);
+    const double glob_ref_l1 = MpiComm::global_sum(mesh, loc_ref_l1);
+    const double glob_ref_l2 = MpiComm::global_sum(mesh, loc_ref_l2);
+    const double glob_mass_final = MpiComm::global_sum(mesh, loc_mass_final);
+    const double glob_cells = MpiComm::global_sum(mesh, loc_cells);
+    const double glob_phi_max = MpiComm::global_max(mesh, loc_phi_max);
+    const double glob_ref_max = MpiComm::global_max(mesh, loc_ref_max);
+    const double glob_phi_min = -MpiComm::global_max(mesh, -loc_phi_min);
+    const double glob_particles = use_vsm ? MpiComm::global_sum(mesh, static_cast<double>(vsm_solver.particles.size())) : 0.0;
+    const double glob_reseed_ops = use_vsm ? MpiComm::global_sum(mesh, static_cast<double>(total_reseeding_ops)) : 0.0;
+
+    const double err_l1 = glob_l1 / glob_cells;
+    const double err_l2 = std::sqrt(glob_l2 / glob_cells);
+    const double rel_l1 = (glob_ref_l1 > 1.0e-30) ? (glob_l1 / glob_ref_l1) : 0.0;
+    const double rel_l2 = (glob_ref_l2 > 1.0e-30) ? std::sqrt(glob_l2 / glob_ref_l2) : 0.0;
+    const double mass_cons = (global_mass_init > 1.0e-30) ? (glob_mass_final / global_mass_init) : 1.0;
+    const double peak_ratio = (glob_ref_max > 1.0e-30) ? (glob_phi_max / glob_ref_max) : 1.0;
+
+    if (mesh.rank == 0) {
+        std::cout << "\n>>> RESULTAT DU BENCHMARK P1 : PIC CONIQUE EN ROTATION SOLIDE <<<\n"
+                  << "  Schema             : " << sc.scheme << "\n"
+                  << "  Maillage           : " << config.nx << " x " << config.ny << "\n"
+                  << "  Gamma              : " << std::scientific << std::setprecision(3) << gamma << " m^2/s\n"
+                  << "  Erreur L1 (glob)   : " << std::setprecision(5) << err_l1 << " (rel: " << rel_l1 << ")\n"
+                  << "  Erreur L2 (glob)   : " << err_l2 << " (rel: " << rel_l2 << ")\n"
+                  << "  Erreur Linf        : " << glob_linf << "\n"
+                  << "  Phi min / max      : " << std::fixed << std::setprecision(6) << glob_phi_min
+                  << " / " << glob_phi_max << " (ref max = " << glob_ref_max << ", ratio = "
+                  << std::setprecision(2) << (100.0 * peak_ratio) << " %)\n"
+                  << "  Conservation Masse : " << std::setprecision(6) << (100.0 * mass_cons) << " %\n"
+                  << "  Temps CPU          : " << std::setprecision(3) << cpu_time << " s\n"
+                  << "========================================================\n";
+
+        std::string err_file = config.output.output_dir + "/scalar_rotation_error.csv";
+        std::ofstream ofs(err_file);
+        if (ofs.is_open()) {
+            ofs << std::scientific << std::setprecision(16)
+                << "nx,ny,dt,T,gamma,scheme,ppdpc,advection,splitting,diffusion_time,reseeding,"
+                   "err_l1,err_l2,err_linf,rel_l1,rel_l2,phi_min,phi_max,phi_ref_max,peak_ratio,"
+                   "mass_init,mass_final,mass_conservation,particles,reseeding_ops,cpu_time\n"
+                << config.nx << "," << config.ny << "," << dt << "," << T_period << "," << gamma << ","
+                << sc.scheme << "," << vsm_cfg.ppdpc << "," << vsm_cfg.advection_scheme << ","
+                << vsm_cfg.time_splitting << "," << vsm_cfg.diffusion_time << "," << vsm_cfg.reseeding_mode << ","
+                << err_l1 << "," << err_l2 << "," << glob_linf << "," << rel_l1 << "," << rel_l2 << ","
+                << glob_phi_min << "," << glob_phi_max << "," << glob_ref_max << "," << peak_ratio << ","
+                << global_mass_init << "," << glob_mass_final << "," << mass_cons << ","
+                << static_cast<long long>(std::llround(glob_particles)) << ","
+                << static_cast<long long>(std::llround(glob_reseed_ops)) << "," << cpu_time << "\n";
+        }
+    }
+
+    vtk_writer.finalize();
+}
+
+void Simulation::write_scalar_plume_diagnostics(int step, double t, bool init_header) {
+    if (!config.scalar_transport.enabled || fields.phi.empty()) return;
+    const auto& st = config.scalar_transport;
+    std::vector<int> active_mask;
+    ScalarVsmSolver::compute_active_mask(mesh, fields, st, config.enable_two_phase, active_mask);
+
+    const double dvol = mesh.dx * mesh.dy;
+    double loc_mass_w = 0.0, loc_leak_air = 0.0, loc_leak_sol = 0.0;
+    double loc_mx = 0.0, loc_my = 0.0, loc_mx2 = 0.0, loc_my2 = 0.0;
+    double loc_phi_min = std::numeric_limits<double>::max();
+    double loc_phi_max = std::numeric_limits<double>::lowest();
+
+    std::vector<double> stn_num(st.station_x.size(), 0.0), stn_den(st.station_x.size(), 0.0);
+
+    for (int j = 1; j <= mesh.ny_local; ++j) {
+        double yc = mesh.yc(j);
+        for (int i = 1; i <= mesh.nx_local; ++i) {
+            double xc = mesh.xc(i);
+            int idx = mesh.cell_idx(i, j);
+            double ph = fields.phi[idx];
+            if (!fields.solid_mask.empty() && fields.solid_mask[idx] != 0) {
+                loc_leak_sol += std::abs(ph) * dvol;
+            } else if (config.enable_two_phase && st.phase_confined && fields.C[idx] < st.water_threshold) {
+                loc_leak_air += std::abs(ph) * dvol;
+            }
+            if (active_mask[idx] != 0) {
+                double m = ph * dvol;
+                loc_mass_w += m;
+                loc_mx += m * xc;
+                loc_my += m * yc;
+                loc_mx2 += m * xc * xc;
+                loc_my2 += m * yc * yc;
+                if (ph < loc_phi_min) loc_phi_min = ph;
+                if (ph > loc_phi_max) loc_phi_max = ph;
+                for (size_t s = 0; s < st.station_x.size(); ++s) {
+                    if (st.station_x[s] >= mesh.xv(i) && st.station_x[s] < mesh.xv(i + 1)) {
+                        stn_num[s] += ph * mesh.dy;
+                        stn_den[s] += mesh.dy;
+                    }
+                }
+            }
+        }
+    }
+
+    double glob_mw   = MpiComm::global_sum(mesh, loc_mass_w);
+    double glob_la   = MpiComm::global_sum(mesh, loc_leak_air);
+    double glob_ls   = MpiComm::global_sum(mesh, loc_leak_sol);
+    double glob_mx   = MpiComm::global_sum(mesh, loc_mx);
+    double glob_my   = MpiComm::global_sum(mesh, loc_my);
+    double glob_mx2  = MpiComm::global_sum(mesh, loc_mx2);
+    double glob_my2  = MpiComm::global_sum(mesh, loc_my2);
+    double glob_pmax = MpiComm::global_max(mesh, loc_phi_max);
+    double glob_pmin = -MpiComm::global_max(mesh, -loc_phi_min);
+    double glob_np   = MpiComm::global_sum(mesh, static_cast<double>(scalar_vsm_solver.particles.size()));
+
+    std::vector<double> g_stn(st.station_x.size(), 0.0);
+    for (size_t s = 0; s < st.station_x.size(); ++s) {
+        double gn = MpiComm::global_sum(mesh, stn_num[s]);
+        double gd = MpiComm::global_sum(mesh, stn_den[s]);
+        g_stn[s] = (gd > 1.0e-30) ? (gn / gd) : 0.0;
+    }
+
+    if (glob_pmax < glob_pmin) {
+        glob_pmin = 0.0;
+        glob_pmax = 0.0;
+    }
+    double xc_g = (std::abs(glob_mw) > 1.0e-30) ? (glob_mx / glob_mw) : 0.0;
+    double yc_g = (std::abs(glob_mw) > 1.0e-30) ? (glob_my / glob_mw) : 0.0;
+    double sig_x = (std::abs(glob_mw) > 1.0e-30) ? std::sqrt(std::max(0.0, glob_mx2 / glob_mw - xc_g * xc_g)) : 0.0;
+    double sig_y = (std::abs(glob_mw) > 1.0e-30) ? std::sqrt(std::max(0.0, glob_my2 / glob_mw - yc_g * yc_g)) : 0.0;
+
+    if (mesh.rank == 0) {
+        std::string fn = config.output.output_dir + "/scalar_plume_diagnostics.csv";
+        std::ofstream ofs(fn, init_header ? std::ios::trunc : std::ios::app);
+        if (ofs.is_open()) {
+            if (init_header) {
+                ofs << "step,t,mass_water,mass_air_leak,mass_solid_leak,phi_min,phi_max,plume_xc,plume_yc,sigma_x,sigma_y,particles";
+                for (size_t s = 0; s < st.station_x.size(); ++s) ofs << ",c_station_" << (s + 1);
+                ofs << "\n";
+            }
+            ofs << std::scientific << std::setprecision(10)
+                << step << "," << t << "," << glob_mw << "," << glob_la << "," << glob_ls << ","
+                << glob_pmin << "," << glob_pmax << "," << xc_g << "," << yc_g << ","
+                << sig_x << "," << sig_y << "," << static_cast<long long>(std::llround(glob_np));
+            for (size_t s = 0; s < g_stn.size(); ++s) ofs << "," << g_stn[s];
+            ofs << "\n";
+        }
+    }
+}
+
+void Simulation::write_sediment_diagnostics(int step, double t, bool init_header) {
+    if (!config.sediment.enabled || fields.S.empty()) return;
+    const auto& sed = config.sediment;
+    const ScalarTransportConfig s_view = ScalarVsmSolver::to_scalar_transport_config(sed);
+    std::vector<int> active_mask;
+    ScalarVsmSolver::compute_active_mask(mesh, fields, s_view, config.enable_two_phase, active_mask);
+
+    const double dx = mesh.dx;
+    const double dy = mesh.dy;
+    const double dvol = dx * dy;
+    const double beta_s_eff = ns_solver.effective_beta_s();
+    const double s_thresh = 0.02 * ((std::abs(sed.ic_value) > 1.0e-12) ? std::abs(sed.ic_value) : 1.0);
+
+    double loc_msusp = 0.0, loc_mdep = 0.0, loc_la = 0.0, loc_ls = 0.0;
+    double loc_mx = 0.0, loc_mz = 0.0, loc_ep_pot = 0.0, loc_ep_kin = 0.0;
+    double loc_smin = std::numeric_limits<double>::max();
+    double loc_smax = std::numeric_limits<double>::lowest();
+    double loc_front_x = 0.0;
+
+    std::vector<double> stn_num(sed.station_x.size(), 0.0), stn_den(sed.station_x.size(), 0.0);
+
+    if (mesh.is_boundary_bottom && !fields.bed_mass.empty()) {
+        for (int i = 1; i <= mesh.nx_local; ++i) {
+            loc_mdep += fields.bed_mass[i] * dx;
+        }
+    }
+
+    for (int j = 1; j <= mesh.ny_local; ++j) {
+        double yc = mesh.yc(j);
+        for (int i = 1; i <= mesh.nx_local; ++i) {
+            double xc = mesh.xc(i);
+            int idx = mesh.cell_idx(i, j);
+            double sv = fields.S[idx];
+
+            if (!fields.obstacle_bed_mass.empty()) {
+                loc_mdep += fields.obstacle_bed_mass[idx] * dx;
+            }
+            if (!fields.solid_mask.empty() && fields.solid_mask[idx] != 0) {
+                loc_ls += std::abs(sv) * dvol;
+            } else if (config.enable_two_phase && sed.phase_confined && fields.C[idx] < sed.water_threshold) {
+                loc_la += std::abs(sv) * dvol;
+            }
+
+            if (active_mask[idx] != 0) {
+                double m = sv * dvol;
+                loc_msusp += m;
+                loc_mx += m * xc;
+                loc_mz += m * yc;
+                if (sv < loc_smin) loc_smin = sv;
+                if (sv > loc_smax) loc_smax = sv;
+                if (sv >= s_thresh) loc_front_x = std::max(loc_front_x, mesh.xv(i + 1));
+
+                double c_frac = config.enable_two_phase ? std::clamp(fields.C[idx], 0.0, 1.0) : 1.0;
+                loc_ep_pot += c_frac * config.fluid1.rho * beta_s_eff * std::max(0.0, sv) * std::abs(config.gy) * yc * dvol;
+
+                double uc = 0.5 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
+                double vc = 0.5 * (fields.v[mesh.v_idx(i, j)] + fields.v[mesh.v_idx(i, j + 1)]);
+                loc_ep_kin += 0.5 * fields.rho[idx] * (uc * uc + vc * vc) * dvol;
+
+                for (size_t s = 0; s < sed.station_x.size(); ++s) {
+                    if (sed.station_x[s] >= mesh.xv(i) && sed.station_x[s] < mesh.xv(i + 1)) {
+                        stn_num[s] += sv * dy;
+                        stn_den[s] += dy;
+                    }
+                }
+            }
+        }
+    }
+
+    double g_msusp = MpiComm::global_sum(mesh, loc_msusp);
+    double g_mdep  = MpiComm::global_sum(mesh, loc_mdep);
+    double g_mtot  = g_msusp + g_mdep;
+    double g_la    = MpiComm::global_sum(mesh, loc_la);
+    double g_ls    = MpiComm::global_sum(mesh, loc_ls);
+    double g_mx    = MpiComm::global_sum(mesh, loc_mx);
+    double g_mz    = MpiComm::global_sum(mesh, loc_mz);
+    double g_epot  = MpiComm::global_sum(mesh, loc_ep_pot);
+    double g_ekin  = MpiComm::global_sum(mesh, loc_ep_kin);
+    double g_smax  = MpiComm::global_max(mesh, loc_smax);
+    double g_smin  = -MpiComm::global_max(mesh, -loc_smin);
+    double g_front = MpiComm::global_max(mesh, loc_front_x);
+    double g_np    = MpiComm::global_sum(mesh, static_cast<double>(sediment_vsm_solver.particles.size()));
+
+    std::vector<double> g_stn(sed.station_x.size(), 0.0);
+    for (size_t s = 0; s < sed.station_x.size(); ++s) {
+        double gn = MpiComm::global_sum(mesh, stn_num[s]);
+        double gd = MpiComm::global_sum(mesh, stn_den[s]);
+        g_stn[s] = (gd > 1.0e-30) ? (gn / gd) : 0.0;
+    }
+
+    if (g_smax < g_smin) {
+        g_smin = 0.0;
+        g_smax = 0.0;
+    }
+    double xc_g = (std::abs(g_msusp) > 1.0e-30) ? (g_mx / g_msusp) : 0.0;
+    double zc_g = (std::abs(g_msusp) > 1.0e-30) ? (g_mz / g_msusp) : 0.0;
+
+    if (mesh.rank == 0) {
+        std::string fn = config.output.output_dir + "/sediment_diagnostics.csv";
+        std::ofstream ofs(fn, init_header ? std::ios::trunc : std::ios::app);
+        if (ofs.is_open()) {
+            if (init_header) {
+                ofs << "step,t,mass_suspended,mass_deposited,mass_total,mass_air_leak,mass_solid_leak,"
+                    << "S_min,S_max,front_x,xc_susp,zc_susp,ep_pot,ep_kin,particles";
+                for (size_t s = 0; s < sed.station_x.size(); ++s) ofs << ",c_station_" << (s + 1);
+                ofs << "\n";
+            }
+            ofs << std::scientific << std::setprecision(10)
+                << step << "," << t << "," << g_msusp << "," << g_mdep << "," << g_mtot << ","
+                << g_la << "," << g_ls << "," << g_smin << "," << g_smax << "," << g_front << ","
+                << xc_g << "," << zc_g << "," << g_epot << "," << g_ekin << ","
+                << static_cast<long long>(std::llround(g_np));
+            for (size_t s = 0; s < g_stn.size(); ++s) ofs << "," << g_stn[s];
+            ofs << "\n";
+        }
+    }
 }
 
 } // namespace covof

@@ -206,3 +206,41 @@ Notice sur les conventions de signes : dans `InterfaceReconstruction`, les segme
 - **Localisation :**
   - C++17 : `COVOF_2D-C++/src/Preconditioner.cpp` $\rightarrow$ `BlockTriangularPreconditioner::update` (l. 265–294) et `apply` (l. 296–424), avec assemblage dans `NavierStokesSolver::assemble_preconditioner_blocks`.
   - Fortran 2018 : `COVOF_2D-FORTRAN/src/module_navier_stokes.f90` $\rightarrow$ `ns_assemble_preconditioner_blocks` (l. 1262–1589) et `module_linear_solvers.f90` $\rightarrow$ `apply_preconditioner` (l. 48–318).
+
+---
+
+## 4.8. Transport Scalaire Hybride VSM-CVI, FCT & FLIP Conservatif (Paliers P1–P2)
+
+### 4.8.1. Projection P2G FCT et Rétroprojection FLIP par Recouvrement
+
+Pour chaque particule volumique $\mathcal{P}_m$ de boîte $[x_m - w_{x,m}/2, x_m + w_{x,m}/2] \times [y_m - w_{y,m}/2, y_m + w_{y,m}/2]$, le recouvrement géométrique $\delta V'_{m,(i,j)} = |\mathcal{B}_m \cap \Omega_{i,j}|$ est accumulé sur le stencil $3\times 3$ puis réduit sur les rangs MPI via `MpiComm::accumulate_cell_halo` :
+
+$$\Phi^*_{i,j} = \frac{\sum_m \varphi_m^n\,\delta V'_{m,(i,j)}}{\Delta x \Delta y} \quad (\text{sur cellules intérieures conservatives}), \qquad \tilde{\Phi}_{i,j} = \frac{\sum_m \varphi_m^n\,\delta V'_{m,(i,j)}}{\sum_m \delta V'_{m,(i,j)}}$$
+
+Un filtre FCT Jacobi borné à `0.125 * cap_sum` sur les 8 voisins actifs résorbe les sur-oscillations dans $[\min_{3\times 3}\tilde{\Phi}, \max_{3\times 3}\tilde{\Phi}]$ jusqu'à convergence globale (`loc_moved <= 1e-30`). Après résolution de l'étape de diffusion eulérienne (`BiCGSTAB2-Jacobi`, `tol = 1e-13`, redémarrage sur `|rho_old| <= 1e-300` ou `|omega| <= 1e-300`), `apply_conservative_overlap_flip` transfère exactement la variation de masse cellulaire $(\Phi^{n+1}_{i,j} - \Phi^*_{i,j})\Delta x \Delta y$ aux particules au prorata des recouvrements $\delta V'_{m,(i,j)}$.
+
+### 4.8.2. Localisation dans le Code Source
+
+- **C++17 :**
+  - `COVOF_2D-C++/include/covof/VelocityInterpolator.hpp` : `cvi`, `bilinear`, `scalar_bilinear`.
+  - `COVOF_2D-C++/src/ScalarVsmSolver.cpp` : `accumulate_p2g_overlaps`, `finalize_conservative_p2g`, `apply_conservative_overlap_flip`, `confine_air_particles_to_liquid`, `redistribute_drying_air_cells`, `step`, `step_coupled`, `solve_diffusion_coupled`, `solve_eulerian_ade_coupled`.
+  - `COVOF_2D-C++/src/MpiComm.cpp` : `accumulate_cell_halo`, `sync_cell_scalar`.
+- **Fortran 2018 :** `COVOF_2D-FORTRAN/src/module_scalar_vsm.f90` et `module_mpi_comm.f90` (routines miroirs exactes).
+
+---
+
+## 4.9. Transport Sédimentaire $w_s$, Flux au Lit et Flottabilité (Palier P3)
+
+- **Équations discrètes :**
+  - Splitting recommandé **`STRANG_VERTICAL`** : advection 2D sur $\mathbf{u}$ $\to$ demi-pas vertical conservatif 1D TVD ($w_s(S) = w_{s,0}$ ou Richardson-Zaki) + lois de Krone/Parthéniades ($D_b, E_b$, mise à jour `bed_mass` / `obstacle_bed_mass`) $\to$ diffusion Crank-Nicolson masquée $\to$ second demi-pas vertical + lit $\to$ `redistribute_drying_air_cells` $\to$ FLIP conservatif.
+  - Flottabilité dans `NavierStokesSolver` / `InterfaceTracker` : terme Boussinesq sédimentaire $C_v \rho_1 \beta_S (S_v - S_{\text{ref}}) g_y \Delta V$ (`BOUSSINESQ`) ou masse volumique complète $\rho(C, S)$ (`FULL_DENSITY`) + rhéologie `KRIEGER_DOUGHERTY`.
+- **Localisation :** `ScalarVsmSolver.cpp` (`solve_vertical_settling_and_bed`, `step_sediment`), `InterfaceTracker.cpp` (`update_physical_properties`), `NavierStokesSolver.cpp` (`assemble_rhs`, second anneau TVD `exchange_tvd_vel_second_ring`) et équivalents Fortran (`module_scalar_vsm.f90`, `module_interface_vof.f90`, `module_navier_stokes.f90`).
+
+---
+
+## 4.10. Fermetures LES sur Grille MAC et Diffusivité Harmonique (Palier P4)
+
+- **Équations discrètes :** Calcul du tenseur $\nabla\mathbf{u}$ au centre MAC ($g_{11}, g_{22}$ aux centres ; $g_{12}, g_{21}$ moyennés sur les 4 coins), puis évaluation de $\nu_t$ (`SMAGORINSKY`, `WALE` avec $S^d_{33}$, `VREMAN`, `PARABOLIC_ROUSE`), masquage nul dans `solid_mask /= 0` et l'air (`two_phase_water_only`), amortissement Munk-Anderson $(1 + 10\max(0, Ri_g))^{-1/4}$. Les diffusivités effectives $\Gamma_{\text{eff}} = \Gamma_0 + \mu_t/(\rho \text{Sc}_t)$ et $k_{\text{eff}} = k_{\text{th}} + C_p \mu_t/\text{Pr}_t$ sont évaluées aux faces par moyenne harmonique $2\Gamma_L\Gamma_R / (\Gamma_L + \Gamma_R)$.
+- **Localisation :**
+  - C++17 : `InterfaceTracker::update_turbulence_viscosity` (`InterfaceTracker.cpp`), `laminar_mu_cell` + `solve_energy` (`NavierStokesSolver.cpp`), `build_effective_diffusivity` (`ScalarVsmSolver.cpp`).
+  - Fortran 2018 : `module_interface_vof.f90`, `module_navier_stokes.f90`, `module_scalar_vsm.f90`.

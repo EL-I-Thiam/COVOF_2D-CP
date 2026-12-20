@@ -78,6 +78,24 @@ public:
     std::vector<uint8_t> has_marker_normal; ///< Indicateur de validité de la normale issue des marqueurs dans la maille
     std::vector<uint8_t> has_marker_kappa;  ///< Indicateur de validité de la courbure issue des marqueurs dans la maille
 
+    // Champs de vérification analytique scalaire (alloués uniquement en mode SCALAR_ROTATION)
+    std::vector<double> phi_exact;          ///< Solution analytique de référence (ex: Bessel-Struve)
+    std::vector<double> phi_err;            ///< Erreur absolue locale |Phi - Phi_exact|
+
+    // Champs transport scalaire générique / polluant (Palier P2)
+    std::vector<int> solid_mask;            ///< 1 si cellule dans un obstacle solide Brinkman, 0 sinon
+    std::vector<double> phi;                ///< Concentration scalaire passive / polluant (allouée si scalar_transport.enabled)
+    std::vector<int> scalar_active;         ///< Masque actif fluide/eau (0/1) pour P2G, diffusion et VTK
+
+    // Champs transport sédimentaire & courants de turbidité (Palier P3, alloués uniquement si sediment.enabled)
+    std::vector<double> S;                  ///< Concentration / fraction volumique sédimentaire en suspension
+    std::vector<double> bed_mass;           ///< Masse surfacique déposée au lit z=0 [0..nx+1]
+    std::vector<double> obstacle_bed_mass;  ///< Masse déposée sur faces horizontales supérieures d'obstacles [n_cells]
+
+    // Champs turbulence sous-maille LES (Palier P4, alloués uniquement si turbulence.enabled)
+    std::vector<double> mu_t;               ///< Viscosité dynamique turbulente aux centres des mailles [Pa.s]
+    std::vector<double> mu_t_node;          ///< Viscosité dynamique turbulente aux nœuds [Pa.s]
+
     // Calcul et assignation numérique
     FlowFields() = default;
 
@@ -142,6 +160,7 @@ public:
         marker_kappa.assign(n_cells, 0.0);
         has_marker_normal.assign(n_cells, 0);
         has_marker_kappa.assign(n_cells, 0);
+        solid_mask.assign(n_cells, 0);
     }
 };
 

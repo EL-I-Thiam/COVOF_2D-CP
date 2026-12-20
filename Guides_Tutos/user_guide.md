@@ -561,13 +561,48 @@ Deux comportements distincts sont automatiquement sélectionnés selon la valeur
 
 En régime incompressible avec `physics.enable_energy = true` (et `compressible = false`), COVOF 2D résout l'équation de transport-diffusion de la température $T$ (`solve_energy` / `ns_solve_energy`) :
 
-$$\rho C_p \left( \frac{\partial T}{\partial t} + \mathbf{u} \cdot \nabla T \right) = \nabla \cdot (k_{\text{th}} \nabla T)$$
+$$\rho C_p \left( \frac{\partial T}{\partial t} + \mathbf{u} \cdot \nabla T \right) = \nabla \cdot (k_{\text{eff}} \nabla T), \qquad k_{\text{eff}} = k_{\text{th}} + \mathbb{1}_{\text{turb}} C_p \frac{\mu_t}{\text{Pr}_t}$$
 
-Le couplage avec l'équation de quantité de mouvement verticale s'effectue par le terme de flottabilité de Boussinesq utilisant le nombre de Rayleigh `physics.Ra`, le nombre de Prandtl `physics.Pr`, le coefficient de dilatation `physics.beta` et la température de référence `physics.T_ref` :
+Le couplage avec l'équation de quantité de mouvement verticale s'effectue par le terme de flottabilité de Boussinesq utilisant le nombre de Rayleigh `physics.Ra`, le nombre de Prandtl `physics.Pr`, le coefficient de dilatation `physics.beta` et la température de référence `physics.T_ref` (`turbulence.fix_thermal_boussinesq_sign = true` active le signe physique ascendant sous $g_y < 0$) :
 
 $$\mathbf{f}_{\text{boussinesq}} = -\rho \, \beta \, (T - T_{\text{ref}}) \, \mathbf{g}$$
 
 À chaque pas de temps, le solveur évalue et affiche le **nombre de Nusselt moyen sur la paroi chaude ($x = 0$)** via `compute_mean_nusselt_hot_wall`.
+
+---
+
+## Transport Scalaire Environnemental ($\Phi$), Sédiments Actifs ($S$) et Turbulence LES ($\mu_t$)
+
+### Transport de Polluant Passif Confiné en Phase Liquide (`scalar_transport`)
+
+Dans le domaine fluide actif $\Omega_{\text{act}}(t) = \{ \mathbf{x} \in \Omega \mid \chi_{\text{obs}}(\mathbf{x}) = 0 \text{ et } (\neg \text{phase\_confined} \lor C(\mathbf{x}, t) \ge C_{\text{th}}) \}$, la concentration $\Phi(\mathbf{x}, t)$ obéit à :
+
+$$\frac{\partial \Phi}{\partial t} + \nabla \cdot (\mathbf{u}\,\Phi) = \nabla \cdot \big(\Gamma_{\text{eff},\Phi} \nabla \Phi\big) + Q_\Phi(\mathbf{x}, t), \qquad \Gamma_{\text{eff},\Phi} = \Gamma_\Phi + \mathbb{1}_{\text{turb}} \frac{\mu_t}{\rho\,\text{Sc}_{t,\Phi}}$$
+
+avec conditions d'étanchéité de Neumann homogène $\partial_n \Phi = 0$ sur la surface libre ($C < C_{\text{th}}$) et sur les parois d'obstacles Brinkman (`mask_obstacles = true`), et sources volumiques $Q_\Phi$ (`BOX`, `DISK`, `GAUSSIAN`) ou rejets aux bords (`JET_INLET`, `GAUSSIAN`).
+
+### Transport Actif de Sédiments, Chute $w_s(S)$, Lois au Lit et Flottabilité (`sediment`)
+
+La concentration sédimentaire $S(\mathbf{x}, t)$ obéit sur $\Omega_{\text{act}}(t)$ à l'équation d'advection-décantation-diffusion :
+
+$$\frac{\partial S}{\partial t} + \nabla \cdot \big((\mathbf{u} + \mathbf{w}_s(S))\,S\big) = \nabla \cdot \big(\Gamma_{\text{eff},S} \nabla S\big) + Q_S(\mathbf{x}, t), \qquad \Gamma_{\text{eff},S} = \Gamma_S + \mathbb{1}_{\text{turb}} \frac{\mu_t}{\rho\,\text{Sc}_{t,S}}$$
+
+- **Vitesse de chute gravitaire $\mathbf{w}_s = (0, \text{sgn}(g_y) w_s(S))$ :** constante ($w_s = w_{s,0}$) ou loi entravée de **Richardson-Zaki** :
+  $$w_s(S) = w_{s,0}\,\max\!\left(0,\, 1 - \frac{S}{S_{\max}}\right)^{n_{\text{RZ}}} \qquad (\text{défaut } S_{\max} = 0.65,\; n_{\text{RZ}} = 4.65)$$
+- **Bilans au lit ($z = 0$) et sur faces horizontales d'obstacles (`deposit_on_obstacles`) :** lois de **Krone** (dépôt $D_b = w_s S_b \max(0, 1 - \tau_b / \tau_{cd})$ si $\tau_{cd} > 0$, sinon $w_s S_b$) et **Parthéniades** (érosion $E_b = M_e (\tau_b / \tau_{ce} - 1)_+$ bornée par le stock `bed_mass` si `erodible_infinite_bed = false`), pilotées par la contrainte pariétale $\tau_b$ (`VISCOUS`, `QUADRATIC_CD`, `LOG_LAW`).
+- **Couplage densité-concentration et rhéologie (`buoyancy_mode`, `viscosity_model`) :**
+  - `BOUSSINESQ` : source gravitaire additionnelle $C \rho_1 \beta_S (S - S_{\text{ref}}) \mathbf{g}$ avec $\beta_S = (\rho_s - \rho_1)/\rho_1$ (ou `beta_s` prescrit).
+  - `FULL_DENSITY` : masse volumique complète du mélange $\rho(C, S) = C \rho_1 (1 + \beta_S \max(0, S)) + (1 - C)\rho_2$ dans l'inertie et la gravité, avec facteur rhéologique multiplicatif optionnel de **Krieger-Dougherty** : $\mu_w(S) = \mu_{\text{base}} (1 - \min(S, 0.95 S_{\max})/S_{\max})^{-2.5 S_{\max}}$.
+
+### Fermetures de Turbulence Sous-Maille LES (`turbulence`)
+
+Avec taille de filtre $\Delta = \sqrt{\Delta x \Delta y}$ et $\mu_{\text{eff}} = \mu_{\text{lam}}(C, S, y) + \mu_t$, quatre modèles algébriques/sous-maille de viscosité turbulente $\nu_t = \mu_t / \rho$ sont disponibles (`two_phase_water_only` annulant $\mu_t$ dans l'air et `solid_mask /= 0` dans les solides) :
+- **Smagorinsky (`"SMAGORINSKY"`)** : $\nu_t = (C_s f_w \Delta)^2 |S|$, avec amortissement pariétal optionnel de **Van Driest** $f_w = 1 - \exp(-y^+/26)$ ;
+- **WALE (`"WALE"`, Nicoud & Ducros 1999)** : $\nu_t = (C_w \Delta)^2 (S^d_{ij} S^d_{ij})^{3/2} / \big[(S_{ij} S_{ij})^{5/2} + (S^d_{ij} S^d_{ij})^{5/4}\big]$ utilisant la composante $S^d_{33}$ de plongement 3D afin de s'annuler identiquement en cisaillement laminaire ;
+- **Vreman (`"VREMAN"`, 2004)** : $\nu_t = C_v \sqrt{\max(0, B_{11}B_{22}-B_{12}^2)/(g_{ij}g_{ij})}$ ;
+- **Profil parabolique de Prandtl-Rouse (`"PARABOLIC_ROUSE"`)** : $\nu_t(y) = 0.41\, u_*\, y\, \max(0, 1 - y/h)$.
+
+En régime stratifié (`buoyancy_damping = true`), $\nu_t$ est modulée par la fonction d'amortissement de **Munk-Anderson** : $\nu_t \leftarrow \nu_t \big(1 + 10 \max(0, Ri_g)\big)^{-1/4}$ avec $Ri_g = |g_y|\beta_S (-\partial_y S) / (|S|^2 + 10^{-12})$.
 
 ---
 
@@ -584,6 +619,9 @@ $$\mathbf{f}_{\text{boussinesq}} = -\rho \, \beta \, (T - T_{\text{ref}}) \, \ma
 | **Prandtl ($Pr$)** | $Pr = \frac{\mu C_p}{k_{\text{th}}}$ | Rapport diffusivité cinématique / diffusivité thermique |
 | **Rayleigh ($Ra$)** | $Ra = \frac{g \beta \Delta T L^3}{\nu \alpha}$ | Intensité motrice de la convection naturelle |
 | **Darcy ($Da$)** | $Da = \frac{\mathcal{K}}{L^2}$ | Perméabilité adimensionnelle du milieu poreux |
+| **Péclet de maille ($Pe_h$)** | $Pe_h = \frac{\|\mathbf{u}\|\Delta x}{\Gamma}$ | Prédominance de l'advection scalaire sur la diffusion ($\gg 2$ : régime VSM-CVI) |
+| **Rouse ($R_0, Z$)** | $Z = \frac{w_{s,0}}{\kappa u_* / \text{Sc}_{t,S}}$ | Équilibre vertical entre décantation gravitaire et diffusion turbulente |
+| **Richardson ($Ri_g$)** | $Ri_g = \frac{\|g\|\beta_S (-\partial_y S)}{\|S\|^2}$ | Amortissement de la turbulence par stratification sédimentaire |
 
 ### Table Générale de Nomenclature (Symboles $\leftrightarrow$ Variables C++ & Fortran)
 
@@ -596,6 +634,10 @@ $$\mathbf{f}_{\text{boussinesq}} = -\rho \, \beta \, (T - T_{\text{ref}}) \, \ma
 | $\widetilde{C}$ | Fraction volumique diffusée pour CSF | $-$ | `fields.C_tilde` | `fields%C_tilde` |
 | $\rho, \rho_u, \rho_v$ | Masse volumique (centres et faces) | $\text{kg}\cdot\text{m}^{-3}$ | `fields.rho`, `fields.rho_u`, `fields.rho_v` | `fields%rho`, `fields%rho_u`, `fields%rho_v` |
 | $\mu, \mu_{\text{node}}$ | Viscosité dynamique (centres et nœuds) | $\text{Pa}\cdot\text{s}$ | `fields.mu`, `fields.mu_node` | `fields%mu`, `fields%mu_node` |
+| $\mu_t, \mu_{t,\text{node}}$ | Viscosité dynamique turbulente LES | $\text{Pa}\cdot\text{s}$ | `fields.mu_t`, `fields.mu_t_node` | `fields%mu_t`, `fields%mu_t_node` |
+| $\Phi, S$ | Scalaire passif (polluant) et concentration sédimentaire | $-, -$ | `fields.phi`, `fields.S` | `fields%phi`, `fields%S` |
+| $w_s, M_{\text{bed}}$ | Vitesse de chute et stock déposé au lit | $\text{m}\cdot\text{s}^{-1}, \text{m}\cdot S$ | `sediment.w_s0`, `fields.bed_mass` | `cfg%sediment%w_s0`, `fields%bed_mass` |
+| $(x_p, y_p, \varphi_p, w_x, w_y)$ | Particule lagrangienne volumique VSM | $\text{m}, -, \text{m}$ | `solver.particles[m]` (`VsmParticle`) | `solver%particles(m)` (`vsm_particle_t`) |
 | $\mathbf{n}, \kappa$ | Normale unitaire et courbure d'interface | $-, \text{m}^{-1}$ | `fields.norm_x`, `fields.norm_y`, `fields.kappa` | `fields%curvature` (et normales locales) |
 | $\mathbf{f}_\sigma$ | Force capillaire CSF aux faces | $\text{N}\cdot\text{m}^{-3}$ | `fields.F_sigma_x`, `fields.F_sigma_y` | `fields%fx_sigma`, `fields%fy_sigma` |
 | $(x_p, y_p, \mathbf{n}_p, \kappa_p)$ | Marqueur lagrangien non connecté | $\text{m}, -, \text{m}^{-1}$ | `tracker.markers.cloud[m]` (`Marker`) | `global_marker_cloud%list(m)` (`marker_t`) |
@@ -816,6 +858,33 @@ COVOF 2D implémente une architecture **Matrix-Free** (l'opérateur complet $A \
 | `"ILU0"` / `"ILU"` | Factorisation incomplète ILU(0) locale par sous-domaine | Systèmes raides sur sous-domaines compacts |
 | `"CUSTOM"` | Hook utilisateur (`CustomPreconditioner::set_custom_operator` / `custom_precond_hook`) | Prototypage de nouveaux préconditionneurs |
 | `"NONE"` | Identité ($P = I$) | Diagnostic de conditionnement |
+
+---
+
+## Solveur Hybride VSM-CVI ($\Phi$, $S$) et Discrétisation LES sur Grille MAC
+
+### 1. Pipeline Lagrangien-Eulérien VSM-CVI (`ScalarVsmSolver` / `module_scalar_vsm`)
+
+Pour résoudre l'advection-diffusion scalaire à grand nombre de Péclet ($Pe_h \gg 2$) sans diffusion numérique ni oscillations dispersives, `ScalarVsmSolver` couple un nuage de particules rectangulaires volumiques $(x_p, y_p, \varphi_p, w_{x,p}, w_{y,p})$ (`ppdpc` $= P$ par direction, soit $P^2$ particules par cellule fluide) et une grille eulérienne MAC :
+
+1. **Advection RK2-Heun (`advect_rk2`) avec `VelocityInterpolator` :** interpolation solénoïdale exacte **CVI Variante B** (`CVI_RK2`) ou bilinéaire $Q_1$ (`BILINEAR_RK2`) entre $(\mathbf{u}^n, \mathbf{v}^n)$ et $(\mathbf{u}^{n+1}, \mathbf{v}^{n+1})$, avec réflexion spéculaire sur les faces fluide-solide des obstacles (`solid_mask`) et suppression propre aux sorties `NEUMANN`.
+2. **Migration MPI en 2 passes (`migrate_mpi`) :** échange non bloquant X puis Y avec gestion des conditions périodiques.
+3. **Confinement liquide sans perte (`confine_air_particles_to_liquid`) :** en diphasique (`phase_confined = true`), toute particule dérivant en zone gazeuse ($C < C_{\text{th}}$) est ramenée dans la cellule liquide active la plus proche (priorité à l'anneau $3\times 3$ incluant le halo MPI, puis recherche sur le sous-domaine sans rayon fixe).
+4. **Projection P2G conservative locale FCT (`accumulate_p2g_overlaps` + `finalize_conservative_p2g`) :**
+   - Chaque boîte particulaire $\mathcal{B}_p$ dépose exactement sa masse $\varphi_p |\mathcal{B}_p \cap \Omega_{i,j}|$ sur le voisinage $3\times 3$, suivi d'une réduction additive halo $\to$ intérieur (`accumulate_cell_halo`).
+   - Sur les cellules intérieures conservatives, la concentration brute $\Phi^*_{i,j} = M_{i,j}^{\text{num}} / (\Delta x \Delta y)$ préserve exactement la masse totale, tandis qu'un lisseur FCT local Jacobi vers les 8 voisins actifs (flux borné par $0.125 \times \text{cap\_sum}$ et piloté par convergence globale `loc_moved <= 1e-30`) résorbe les sur-oscillations dans les bornes locales $[\Phi^{\text{lo}}_{i,j}, \Phi^{\text{hi}}_{i,j}]$ de l'estimateur $\tilde{\Phi}$.
+5. **Diffusion implicite masquée (`solve_diffusion_coupled`) :** résolution Euler implicite ($\theta=1$) ou Crank-Nicolson ($\theta=0.5$) par **BiCGSTAB2-Jacobi** (`tol = 1e-13`) avec redémarrage automatique du vecteur ombre sur breakdown (`r0_hat = r`). Les faces adjacentes à l'air ($C < C_{\text{th}}$) ou au solide reçoivent une diffusivité nulle (Neumann homogène exact), et la diffusivité effective turbulente est moyennée harmoniquement aux faces actives.
+6. **Mise à jour FLIP conservative par recouvrement (`apply_conservative_overlap_flip`) :** rétro-projette exactement l'écart massique $(\Phi^{n+1}_{i,j} - \Phi^*_{i,j})\Delta x \Delta y$ sur les particules selon leurs poids $|\mathcal{B}_p \cap \Omega_{i,j}|$ afin de conserver la masse à la précision machine.
+7. **Élagage et ré-ensemencement structuré (`prune_and_reseed`) :**
+   - `SUBQUADRANT_2X2` (recommandé) : fusion conservative au sein des sous-quadrants surpeuplés ($> \text{max\_per\_quadrant}$) et division conservative interne (ou injection Dirichlet aux entrées) dans les sous-quadrants vides.
+   - `CELL_R1_R2` (historique cellulaire) et `NONE` (sans ré-ensemencement).
+
+> **Comparaison avec `EULERIAN_TVD` et choix du splitting sédimentaire :**  
+> Le solveur propose également les schémas conservatifs de référence `EULERIAN_TVD` (Superbee) et `EULERIAN_UPWIND`. Sur les cas à grand Péclet pur (`Cas 01`), `VSM_CVI` réduit l'erreur $L_2$ d'un facteur $17\times$ à $55\times$ face à `EULERIAN_TVD` avec conservation $\sim 10^{-14}$, moyennant un surcoût CPU en transport pur (réduit à $< 15\%$ dès qu'un écoulement Navier-Stokes VOF est résolu). Pour le transport sédimentaire (`step_sediment`), le mode **`STRANG_VERTICAL`** (sous-pas vertical 1D TVD conservatif + flux Krone/Parthéniades symétrisés avant/après diffusion) est recommandé par défaut plutôt que `COMBINED_CVI`, car il garantit la conservation exacte de la masse (`0.00e+00`) et la convergence sur les équilibres diffusifs de Rouse.
+
+### 2. Discrétisation du Tenseur des Vitesses LES sur Grille MAC
+
+Dans `InterfaceTracker::update_turbulence_viscosity`, les composantes diagonales $g_{11} = (u_{i+1,j}-u_{i,j})/\Delta x$ et $g_{22} = (v_{i,j+1}-v_{i,j})/\Delta y$ sont évaluées aux centres de mailles, tandis que les gradients croisés $\partial_y u$ et $\partial_x v$ sont d'abord calculés aux 4 coins nodaux de la maille puis moyennés au centre ($g_{12}, g_{21}$) avant d'évaluer $S_{ij}$, $S^d_{ij}$ (`WALE`) ou $B_\beta$ (`VREMAN`). Le champ $\mu_t$ est ensuite synchronisé en MPI, moyenné aux nœuds (`mu_t_node`), ajouté à $\mu_{\text{lam}}$ (tout en conservant $\mu_{\text{lam}}$ seul pour la traînée de Darcy-Brinkman $\mu_{\text{lam}}/K$) et propagé aux scalaires via $\Gamma_{\text{eff}}$ harmonique.
 # Géométrie, Maillages et Conditions aux Limites
 
 ## Génération et Topologie du Maillage Cartésien MAC
@@ -917,7 +986,7 @@ Impose le vecteur vitesse $\mathbf{u} = (u_{\text{bc}}, v_{\text{bc}})^T$ sur la
 | `"UNIFORM"` (défaut) | Toutes | `u`, `v` | $u = u_{\text{bc}}, \; v = v_{\text{bc}}$ uniforme sur toute la face |
 | `"PARABOLIC"` | `left` | `u_mean` (C++), `u` (Fortran) | $u(y) = 6 \, u_{\text{mean}} \frac{y (L_y - y)}{L_y^2}$ (profil de Poiseuille établi, $\bar{u} = u_{\text{mean}}$) |
 | `"POISEUILLE_STEP"` | `left` | `u_mean`, `y_step` (C++) / `obs_y1` (Fortran) | $u(y) = 0$ si $y < y_{\text{step}}$ ; $u(y) = 6 \, u_{\text{mean}} \frac{(y - y_{\text{step}})(L_y - y)}{(L_y - y_{\text{step}})^2}$ si $y \ge y_{\text{step}}$ |
-| `"JET_INLET"` | `top` | `v`, `jet_center`, `jet_width` | Injecteur centré en $x_c$ sur $|x - x_c| \le W/2$ avec $v_{\text{in,eff}} = v_{\text{top}} \frac{W}{D_{\text{disc}}}$, $C_{\text{ghost}} = 0$ (Fluide 2), $u=0$ ; et **débit compensatoire d'évacuation du gaz** hors buse $v_{\text{out}} = -v_{\text{top}} \frac{W}{L_x - D_{\text{disc}}}$ assurant $\int_{\partial\Omega} \mathbf{u}\cdot\mathbf{n}\,ds = 0$ |
+| `"JET_INLET"` | `left`, `right`, `bottom`, `top` | `u`/`v`, `jet_center`, `jet_width` | Injecteur localisé centré en `jet_center` sur $|s - s_c| \le W/2$ ; sur `top`, débit compensatoire gazeux d'évacuation et $C=0$ (Fluide 2) ; généralisé aux 4 bords pour les rejets fluviaux (`phi_profile`, `S_profile` également en `"GAUSSIAN"` ou `"JET_INLET"`) |
 
 ### 2. Condition de Neumann (`"NEUMANN"`)
 
@@ -948,7 +1017,7 @@ Relie la frontière Ouest à la frontière Est (`left` et `right` en `"PERIODIC"
 
 ### Conditions Thermiques (`T_type`, `T`)
 
-Indépendamment de la condition hydrodynamique, chaque bord supporte `T_type` :
+Indépendamment de la condition hydrodynamique, chaque bord supporte `T_type` (thermique), ainsi que **`phi_type` / `phi` / `phi_profile` / `phi_center` / `phi_width`** (polluant $\Phi$), **`S_type` / `S` / `S_profile` / `S_center` / `S_width`** (sédiments $S$) et **`water_height`** (hauteur d'eau imposée en entrée VOF si $\ge 0$) :
 
 | `T_type` | Équation Continue | Implémentation Fantôme (`apply_thermal_boundary_conditions`) |
 | :--- | :--- | :--- |
@@ -966,7 +1035,7 @@ Lors de l'advection RK2-Heun (`advect_rk2`), les positions prédites $\mathbf{x}
 
 ## Modélisation Géométrique des Obstacles Immergés (`obstacles`)
 
-COVOF 2D représente les corps solides ou milieux poreux fixes par le tableau JSON `obstacles` (C++ supporte un nombre quelconque d'obstacles dans `std::vector<Obstacle>` ; Fortran lit le premier élément du tableau `"obstacles": [...]` via `json_get_obstacle`). Deux formes géométriques exactes sont implémentées :
+COVOF 2D représente les corps solides ou milieux poreux fixes par le tableau JSON `obstacles` (**C++17 et Fortran 2018 supportent désormais tous deux un nombre quelconque d'obstacles** dans `obstacles[]`). Deux formes géométriques exactes sont implémentées :
 
 ### 1. Obstacle Rectangulaire (`"BOX"`)
 
@@ -1174,7 +1243,7 @@ Les clés de marqueurs peuvent être placées soit directement dans le bloc **`v
 
 ### 9. Section `obstacles` (Tableau d'Obstacles Immergés Brinkman)
 
-Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. C++ supporte plusieurs objets dans le tableau ; Fortran lit le premier objet défini.
+Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. **C++17 et Fortran 2018 supportent tous deux plusieurs objets dans le tableau** (`std::vector<Obstacle>` et `cfg%obstacles(:)` allocatable, avec rétrocompatibilité scalaire).
 
 | Clé JSON | Type | Défaut (C++ / Fortran) | Options / Plage | Description Physique et Numérique |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1193,6 +1262,59 @@ Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. C++ supporte p
 | `output.log_interval` | `integer` | `1` / `10` | $\ge 1$ | Période d'affichage du tableau de suivi sur la sortie standard du rang 0. |
 | `output.write_csv_history` | `boolean` | `true` | `true`, `false` | Active l'écriture à chaque pas de temps du fichier `<output_dir>/<case_name>_history.csv`. |
 | `output.write_markers_vtk` | `boolean` | `false` | `true`, `false` | Alias C++ pour activer l'export VTK PolyData des marqueurs. |
+
+### 11. Sections Scalaires VSM-CVI (`vsm`, `scalar_rotation`, `scalar_transport`)
+
+*(Modes `mode = "SCALAR_ROTATION"` pour le benchmark analytique, ou couplage actif dans `NAVIER_STOKES`.)*
+
+| Clé JSON | Type | Défaut | Options / Plage | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `vsm.enabled` | `boolean` | `false` | `true`, `false` | Active le solveur particulaire VSM-CVI pour les scalaires. |
+| `vsm.ppdpc` | `integer` | `4` | $\ge 1$ (recommandé `4`) | Particules par direction ($P^2$ particules/cellule). |
+| `vsm.advection_scheme` | `string` | `"CVI_RK2"` | `"CVI_RK2"`, `"BILINEAR_RK2"` | Interpolateur RK2-Heun solénoïdal CVI ou bilinéaire $Q_1$. |
+| `vsm.time_splitting` | `string` | `"SOS"` | `"SOS"`, `"STRANG"` | Décomposition séquentielle ou symétrique Strang. |
+| `vsm.diffusion_time` | `string` | `"CRANK_NICOLSON"` | `"CRANK_NICOLSON"`, `"IMPLICIT_EULER"` | Discrétisation temporelle de la diffusion implicite. |
+| `vsm.reseeding_mode` | `string` | `"SUBQUADRANT_2X2"` | `"NONE"`, `"SUBQUADRANT_2X2"`, `"CELL_R1_R2"` | Stratégie d'élagage/ré-ensemencement particulaire. |
+| `vsm.max_per_quadrant` | `integer` | `8` | $\ge 2$ | Seuil de fusion par sous-quadrant $2\times 2$. |
+| `vsm.write_particles_vtk` | `boolean` | `false` | `true`, `false` | Export PolyData des particules VSM. |
+| `scalar_rotation.*` | `object` | — | `omega`, `rot_center_{x,y}`, `peak_center_{x,y}`, `peak_radius`, `diffusivity`, `dom_radius`, `bessel_modes`, `scheme` | Paramètres du cas analytique Bessel–Struve (`mode: "SCALAR_ROTATION"`). |
+| `scalar_transport.enabled` | `boolean` | `false` | `true`, `false` | Active le transport de polluant passif $\Phi$ (`Scalar_Phi`). |
+| `scalar_transport.scheme` | `string` | `"VSM_CVI"` | `"VSM_CVI"`, `"VSM_BILINEAR"`, `"EULERIAN_TVD"`, `"EULERIAN_UPWIND"` | Schéma d'advection-diffusion scalaire. |
+| `scalar_transport.diffusivity` | `double` | `1.0e-5` | $\ge 0$ | Diffusivité moléculaire $\Gamma_\Phi$ $[\mathrm{m}^2/\mathrm{s}]$. |
+| `scalar_transport.phase_confined` | `boolean` | `true` | `true`, `false` | Confine $\Phi$ dans la phase eau ($C \ge \text{water\_threshold}$, défaut `0.5`). |
+| `scalar_transport.mask_obstacles` | `boolean` | `true` | `true`, `false` | Étanchéité de Neumann sur `solid_mask == 1`. |
+| `scalar_transport.ic_type` / `ic_*` | `string` | `"ZERO"` | `"ZERO"`, `"BOX"`, `"DISK"` | Condition initiale de $\Phi$ (`ic_value`, bornes/centre/rayon). |
+| `scalar_transport.sources` | `array` | `[]` | `type` (`"BOX"`, `"DISK"`, `"GAUSSIAN"`), `rate`, `t_start`, `t_end` | Sources volumiques internes $Q_\Phi(\mathbf{x}, t)$. |
+| `scalar_transport.station_x` | `array` | `[]` | Abscisses $x_k$ $[\mathrm{m}]$ | Tranches de mesure `c_station_k` dans `scalar_plume_diagnostics.csv`. |
+
+*(Sur chaque bord dans `boundary_conditions.*`, les clés optionnelles `phi_type`, `phi`, `phi_profile`, `phi_center`, `phi_width`, `water_height` et `S_type`, `S`, `S_profile`, `S_center`, `S_width` contrôlent indépendamment le polluant, la hauteur d'eau VOF et les sédiments.)*
+
+### 12. Section `sediment` (Sédiments $S$, Chute $w_s$ et Courants de Turbidité)
+
+| Clé JSON | Type | Défaut | Options / Plage | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `sediment.enabled` | `boolean` | `false` | `true`, `false` | Active le champ sédimentaire actif `Scalar_S`. |
+| `sediment.scheme` | `string` | `"VSM_CVI"` | `"VSM_CVI"`, `"VSM_BILINEAR"`, `"EULERIAN_TVD"`, `"EULERIAN_UPWIND"` | Schéma d'advection-diffusion de $S$. |
+| `sediment.buoyancy_mode` | `string` | `"BOUSSINESQ"` | `"NONE"`, `"BOUSSINESQ"`, `"FULL_DENSITY"` | Couplage de flottabilité dans Navier-Stokes. |
+| `sediment.settling_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"RICHARDSON_ZAKI"` | Modèle de vitesse de chute $w_s(S)$ (`w_s0`, `S_max=0.65`, `rz_exponent=4.65`). |
+| `sediment.settling_splitting` | `string` | `"STRANG_VERTICAL"` | `"STRANG_VERTICAL"`, `"COMBINED_CVI"` | `STRANG_VERTICAL` recommandé pour conservation exacte et équilibre de Rouse. |
+| `sediment.viscosity_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"KRIEGER_DOUGHERTY"` | Loi rhéologique multiplicatrice $\mu(S)$. |
+| `sediment.rho_s` / `beta_s` | `double` | `2650.0` / `-1.0` | $> 0$ / auto si $< 0$ | Densité des grains et excès relatif $\beta_S$. |
+| `sediment.bed_flux_enabled` | `boolean` | `true` | `true`, `false` | Active dépôt de Krone (`tau_cd`) et érosion de Parthéniades (`tau_ce`, `M_e`, `erodible_infinite_bed`, `initial_bed_mass`, `deposit_on_obstacles`). |
+| `sediment.ic_type` | `string` | `"ZERO"` | `"ZERO"`, `"BOX"`, `"DISK"`, `"UNIFORM"`, `"LOCK_EXCHANGE_LEFT"`, `"LOCK_EXCHANGE_RIGHT"`, `"ROUSE_INIT"` | Condition initiale sédimentaire. |
+
+### 13. Section `turbulence` (Modèles Sous-Maille LES & Diffusivités Turbulentes)
+
+| Clé JSON | Type | Défaut | Options / Plage | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `turbulence.enabled` | `boolean` | `false` | `true`, `false` | Active $\mu_t$ (`TurbulentViscosity`) et le couplage scalaire/thermique. |
+| `turbulence.model` | `string` | `"WALE"` | `"SMAGORINSKY"`, `"WALE"`, `"VREMAN"`, `"PARABOLIC_ROUSE"` | Fermeture sous-maille (`C_s=0.17`, `C_w=0.325`, `C_v=0.07`, `u_star`, `channel_height`). |
+| `turbulence.Pr_t`, `Sc_t_phi`, `Sc_t_S` | `double` | `0.9`, `0.7`, `0.7` | $> 0$ | Nombres de Prandtl et Schmidt turbulents ($T$, $\Phi$, $S$). |
+| `turbulence.wall_damping` | `string` | `"NONE"` | `"NONE"`, `"VAN_DRIEST"` | Amortissement pariétal pour Smagorinsky. |
+| `turbulence.two_phase_water_only` | `boolean` | `true` | `true`, `false` | Annule $\mu_t$ dans l'air ($C < 0.5$) en diphasique. |
+| `turbulence.buoyancy_damping` | `boolean` | `false` | `true`, `false` | Amortissement de Munk-Anderson via $Ri_g$ sédimentaire. |
+| `turbulence.wall_stress_model` | `string` | `"VISCOUS"` | `"VISCOUS"`, `"QUADRATIC_CD"`, `"LOG_LAW"` | Loi de contrainte $\tau_b$ au lit (`bed_Cd = 0.0025`). |
+| `turbulence.fix_thermal_boussinesq_sign` | `boolean` | `false` | `true`, `false` | Active la correction de signe $-\beta(T-T_{\text{ref}})\mathbf{g}$ en thermique. |
 
 ---
 
@@ -1484,6 +1606,9 @@ Selon la configuration (`mode` ou `test_case`), les routines dédiées de `Simul
 | `test_case = "CAS_3_7"` / `"POISEUILLE"` | `poiseuille_error.csv`, `profile_u_y.csv`, `profile_p_x.csv`, `solution_field_2d.csv`, `solution_field.vtk` | `nx,ny,dx,dy,iters,err_l1,err_l2,err_linf,err_grad_p,cpu_time` |
 | `test_case = "CAS_3_8"` / `"CAS_3_8_POISEUILLE_UNSTEADY"` | `poiseuille_unsteady_error.csv`, `profile_u_y.csv`, `solution_field_2d.csv`, `solution_field.vtk` | `nx,ny,dx,dy,total_step,final_time,err_l1,err_l2,err_linf,cpu_time` |
 | `mode = "VORTEX_ADVECTION"` | `vortex_error.csv` (+ `.vtr`/`.pvtr` et `_markers_*.vtk`) | `nx,ny,dt,T,advection,reconstruction,limiter,err_l1,err_l2,err_linf,mass_init,mass_final,mass_conservation` |
+| `mode = "SCALAR_ROTATION"` | `scalar_rotation_error.csv` (+ `.vtr`/`.pvtr` et champs `Phi`, `Phi_exact`, `Phi_err`) | `nx,ny,dt,T,gamma,scheme,ppdpc,advection,splitting,diffusion_time,reseeding,err_l1,err_l2,err_linf,rel_l1,rel_l2,phi_min,phi_max,phi_ref_max,peak_ratio,mass_init,mass_final,mass_conservation,particles,reseeding_ops,cpu_time` |
+| `scalar_transport.enabled = true` | `scalar_plume_diagnostics.csv` (+ champ `Scalar_Phi` dans `.vtr`) | `step,t,mass_water,mass_air_leak,mass_solid_leak,phi_min,phi_max,plume_xc,plume_yc,sigma_x,sigma_y,particles,c_station_*` |
+| `sediment.enabled = true` | `sediment_diagnostics.csv` (+ champ `Scalar_S` dans `.vtr`) | `step,t,mass_suspended,mass_deposited,mass_total,mass_air_leak,mass_solid_leak,S_min,S_max,front_x,xc_susp,zc_susp,ep_pot,ep_kin,particles,c_station_*` |
 
 ### Exploitation sous ParaView
 

@@ -71,7 +71,16 @@ public:
         diffusion_smoothing_steps = cfg.diffusion_smoothing_steps;
         enable_svof_smoothing = cfg.enable_svof_smoothing;
         svof_filter_width = cfg.svof_filter_width;
+        sediment = cfg.sediment;
+        turbulence = cfg.turbulence;
+        obstacles = cfg.obstacles;
+        gy_turb = cfg.gy;
     }
+
+    SedimentConfig sediment;
+    TurbulenceConfig turbulence;
+    std::vector<Obstacle> obstacles;
+    double gy_turb = -9.81;
 
     bool compressible = false;
     bool enable_ssp_rk3_momentum = false;
@@ -119,6 +128,11 @@ public:
      * @brief Met à jour les propriétés physiques effectives (rho, mu) aux centres, faces et nœuds
      */
     void update_physical_properties(const Mesh2D& mesh, FlowFields& fields, bool skip_rho_update = false);
+
+    /**
+     * @brief Calcule la viscosité dynamique turbulente sous-maille LES mu_t (Palier P4)
+     */
+    void update_turbulence_viscosity(const Mesh2D& mesh, FlowFields& fields);
 
     /**
      * @brief Calcule la normale, la courbure kappa et la force capillaire CSF équilibrée

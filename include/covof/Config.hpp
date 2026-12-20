@@ -98,6 +98,19 @@ public:
     // Capture d'interface et transport VOF
     VofConfig vof;
 
+    // Transport scalaire VSM-CVI et benchmark rotation solide (Palier P1)
+    VsmConfig vsm;
+    ScalarRotationConfig scalar_rotation;
+
+    // Transport scalaire générique couplé Navier-Stokes / VOF / Brinkman (Palier P2)
+    ScalarTransportConfig scalar_transport;
+
+    // Transport sédimentaire actif et courants de turbidité (Palier P3)
+    SedimentConfig sediment;
+
+    // Turbulence sous-maille LES et diffusivités turbulentes (Palier P4)
+    TurbulenceConfig turbulence;
+
     /**
      * @brief Charge la configuration depuis un fichier JSON
      * @param filepath Chemin vers le fichier .json du cas test

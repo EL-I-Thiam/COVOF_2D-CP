@@ -42,6 +42,19 @@ struct BoundaryCondition {
     BCType T_type = BCType::NEUMANN; ///< Type de CL pour l'énergie (DIRICHLET ou NEUMANN)
     // Déclaration de variable typée
     double T_val = 0.0;             ///< Température imposée si DIRICHLET
+    // Conditions aux limites dédiées au scalaire générique / polluant (Palier P2)
+    BCType phi_type = BCType::NEUMANN;        ///< DIRICHLET | NEUMANN | PERIODIC
+    double phi_val = 0.0;                     ///< Concentration imposée si DIRICHLET
+    std::string phi_profile = "UNIFORM";      ///< "UNIFORM" | "JET_INLET" | "GAUSSIAN"
+    double phi_center = 0.5;                  ///< Centre du jet scalaire [m]
+    double phi_width = 0.1;                   ///< Largeur du jet scalaire [m]
+    double water_height = -1.0;               ///< Hauteur d'eau imposée en entrée VOF si >= 0 [m]
+    // Conditions aux limites dédiées aux sédiments en suspension S (Palier P3)
+    BCType S_type = BCType::NEUMANN;          ///< DIRICHLET | NEUMANN | PERIODIC
+    double S_val = 0.0;                       ///< Concentration sédimentaire imposée si DIRICHLET
+    std::string S_profile = "UNIFORM";        ///< "UNIFORM" | "JET_INLET" | "GAUSSIAN"
+    double S_center = 0.5;                    ///< Centre du jet sédimentaire [m]
+    double S_width = 0.1;                     ///< Largeur du jet sédimentaire [m]
 };
 
 /**
@@ -222,6 +235,139 @@ struct VofConfig {
     bool marker_normals_plic = true;                  ///< Coupler les normales des marqueurs dans la reconstruction PLIC
     int marker_max_per_cell = 8;                      ///< Seuil d'élagage par sous-octants dans une cellule
     bool write_markers_vtk = false;                   ///< Exporter le nuage de marqueurs au format VTK POLYDATA
+};
+
+/**
+ * @brief Options du solveur hybride VSM-CVI pour le transport scalaire à grand Péclet (Palier P1)
+ */
+struct VsmConfig {
+    bool enabled = false;                             ///< Activer le transport scalaire lagrangien VSM
+    int ppdpc = 4;                                    ///< Particules par direction et par cellule (P -> P^2/cellule)
+    std::string advection_scheme = "CVI_RK2";         ///< "CVI_RK2" ou "BILINEAR_RK2"
+    std::string time_splitting = "SOS";               ///< "SOS" ou "STRANG"
+    std::string diffusion_time = "CRANK_NICOLSON";    ///< "IMPLICIT_EULER" ou "CRANK_NICOLSON"
+    std::string reseeding_mode = "SUBQUADRANT_2X2";   ///< "NONE", "SUBQUADRANT_2X2", "CELL_R1_R2"
+    int max_per_quadrant = 8;                         ///< Seuil d'élagage par sous-quadrant 2x2
+    bool write_particles_vtk = false;                 ///< Exporter le nuage de particules VSM au format VTK POLYDATA
+};
+
+/**
+ * @brief Paramètres du benchmark analytique P1 (pic conique en rotation solide, Trouette et al. 2020/2021)
+ */
+struct ScalarRotationConfig {
+    double omega = 0.5 * M_PI;                        ///< Vitesse angulaire [rad/s] (T = 4 s)
+    double rot_center_x = 0.5;                        ///< Centre de rotation X [m]
+    double rot_center_y = 0.5;                        ///< Centre de rotation Y [m]
+    double peak_center_x = 0.5;                       ///< Centre initial du pic X [m]
+    double peak_center_y = 0.75;                      ///< Centre initial du pic Y [m]
+    double peak_radius = 0.1;                         ///< Rayon initial du cône r0 [m]
+    double diffusivity = 1.0e-6;                      ///< Diffusivité scalaire Gamma [m^2/s]
+    double dom_radius = 0.5;                          ///< Rayon du domaine de référence Bessel-Struve [m]
+    int bessel_modes = 200;                           ///< Nombre de modes de Fourier-Bessel
+    std::string scheme = "VSM_CVI";                   ///< "SOLVE_ENERGY", "EULERIAN_UPWIND", "EULERIAN_TVD", "VSM_CVI", "VSM_BILINEAR"
+};
+
+/**
+ * @brief Source volumique interne Q_phi(x, z, t) pour rejet de polluant (Palier P2)
+ */
+struct ScalarSourceConfig {
+    std::string type = "BOX";     ///< "BOX" | "DISK" | "GAUSSIAN"
+    double x0 = 0.0, y0 = 0.0;    ///< Bornes BOX [m]
+    double x1 = 0.0, y1 = 0.0;
+    double xc = 0.0, yc = 0.0;    ///< Centre DISK / GAUSSIAN [m]
+    double radius = 0.05;         ///< Rayon / écart-type [m]
+    double rate = 0.0;            ///< Intensité volumique [phi/s]
+    double t_start = 0.0;         ///< Début d'activation [s]
+    double t_end = 1.0e30;        ///< Fin d'activation [s]
+};
+
+/**
+ * @brief Paramètres du transport scalaire générique couplé Navier-Stokes / VOF / Brinkman (Palier P2)
+ */
+struct ScalarTransportConfig {
+    bool enabled = false;
+    std::string field_name = "Scalar_Phi";
+    std::string scheme = "VSM_CVI";       ///< "VSM_CVI" | "VSM_BILINEAR" | "EULERIAN_TVD" | "EULERIAN_UPWIND"
+    double diffusivity = 1.0e-5;          ///< Diffusivité moléculaire/turbulente Gamma [m^2/s]
+    bool phase_confined = true;           ///< Confiner le polluant à la phase liquide (C >= water_threshold)
+    double water_threshold = 0.5;         ///< Seuil VOF d'activité fluide eau
+    bool mask_obstacles = true;           ///< Étanchéité dPhi/dn=0 sur solid_mask==1
+    bool drop_outflow_particles = true;   ///< Purger les particules sortant par bord NEUMANN
+    bool write_diagnostics = true;        ///< Écrire scalar_plume_diagnostics.csv
+    double ic_value = 0.0;                ///< Valeur initiale uniforme optionnelle
+    std::string ic_type = "ZERO";         ///< "ZERO" | "BOX" | "DISK"
+    double ic_x0 = 0.0, ic_y0 = 0.0, ic_x1 = 0.0, ic_y1 = 0.0;
+    double ic_xc = 0.0, ic_yc = 0.0, ic_radius = 0.1;
+    std::vector<double> station_x;        ///< Abscisses X de suivi aval [m]
+    std::vector<ScalarSourceConfig> sources;
+    bool clear_settling_top = false;      ///< Eau claire entrante (S=0) au bord supérieur lors de la sédimentation combinée CVI
+    bool combined_sediment_mode = false;  ///< Suivi lagrangien exact au lit & FLIP conservatif pour COMBINED_CVI
+    bool combined_bed_out = false;        ///< Flux advectif au lit actif en COMBINED_CVI (false => fond imperméable)
+};
+
+/**
+ * @brief Paramètres du transport sédimentaire actif et courants de turbidité (Palier P3)
+ */
+struct SedimentConfig {
+    bool enabled = false;
+    std::string field_name = "Scalar_S";
+    std::string scheme = "VSM_CVI";                  ///< "VSM_CVI" | "VSM_BILINEAR" | "EULERIAN_TVD" | "EULERIAN_UPWIND"
+    std::string buoyancy_mode = "BOUSSINESQ";        ///< "NONE" | "BOUSSINESQ" | "FULL_DENSITY"
+    std::string settling_model = "CONSTANT";         ///< "CONSTANT" | "RICHARDSON_ZAKI"
+    std::string settling_splitting = "STRANG_VERTICAL"; ///< "STRANG_VERTICAL" | "COMBINED_CVI"
+    std::string viscosity_model = "CONSTANT";        ///< "CONSTANT" | "KRIEGER_DOUGHERTY"
+
+    double rho_s = 2650.0;                           ///< Masse volumique des sédiments [kg/m^3]
+    double beta_s = -1.0;                            ///< Facteur d'excès de densité (<0 => (rho_s-rho_w)/rho_w)
+    double S_ref = 0.0;                              ///< Concentration de référence Boussinesq
+    double S_max = 0.65;                             ///< Compacité maximale (Richardson-Zaki / Krieger-Dougherty)
+    double rz_exponent = 4.65;                       ///< Exposant de Richardson-Zaki
+    double w_s0 = 0.0;                               ///< Vitesse de chute en eau calme [m/s] (>0 vers le bas)
+    double diffusivity = 1.0e-5;                     ///< Diffusivité sédimentaire Gamma_S [m^2/s]
+
+    // Flux au lit et faces supérieures d'obstacles (Krone + Partheniades)
+    bool bed_flux_enabled = true;
+    bool deposit_on_obstacles = true;
+    double tau_cd = -1.0;                            ///< Contrainte critique de dépôt [Pa] (<0 => dépôt pur)
+    double tau_ce = 0.2;                             ///< Contrainte critique d'érosion [Pa]
+    double M_e = 0.0;                                ///< Taux d'érosion Partheniades [flux S]
+    bool erodible_infinite_bed = false;              ///< false => érosion bornée par M_bed accumulé
+    double initial_bed_mass = 0.0;                   ///< Stock initial sur le lit [m*S]
+
+    bool phase_confined = true;
+    double water_threshold = 0.5;
+    bool mask_obstacles = true;
+    bool drop_outflow_particles = true;
+    bool write_diagnostics = true;
+
+    std::string ic_type = "ZERO";                    ///< "ZERO"|"BOX"|"DISK"|"UNIFORM"|"LOCK_EXCHANGE_LEFT"|"LOCK_EXCHANGE_RIGHT"|"ROUSE_INIT"
+    double ic_value = 0.01;
+    double ic_x0 = 0.0, ic_y0 = 0.0, ic_x1 = 0.5, ic_y1 = 1.0;
+    double ic_xc = 0.5, ic_yc = 0.5, ic_radius = 0.1;
+    std::vector<double> station_x;
+    std::vector<ScalarSourceConfig> sources;
+};
+
+/**
+ * @brief Paramètres du modèle de turbulence sous-maille LES & diffusivités turbulentes (Palier P4)
+ */
+struct TurbulenceConfig {
+    bool enabled = false;
+    std::string model = "WALE";                 ///< "SMAGORINSKY" | "WALE" | "VREMAN" | "PARABOLIC_ROUSE"
+    double C_s = 0.17;                          ///< Constante Smagorinsky
+    double C_w = 0.325;                         ///< Constante WALE (Nicoud & Ducros 1999)
+    double C_v = 0.07;                          ///< Constante Vreman (2004)
+    double Pr_t = 0.9;                          ///< Nombre de Prandtl turbulent
+    double Sc_t_phi = 0.7;                      ///< Nombre de Schmidt turbulent (polluant Phi)
+    double Sc_t_S = 0.7;                        ///< Nombre de Schmidt turbulent (sédiments S)
+    std::string wall_damping = "NONE";          ///< "NONE" | "VAN_DRIEST"
+    bool two_phase_water_only = true;           ///< Annuler mu_t dans l'air en diphasique (C < 0.5)
+    bool buoyancy_damping = false;              ///< Amortissement Munk-Anderson par gradient de Richardson Ri_g
+    double u_star = 0.0;                        ///< Vitesse de frottement u* [m/s] (PARABOLIC_ROUSE / Van Driest)
+    double channel_height = 0.0;                ///< Hauteur d'eau h [m] (PARABOLIC_ROUSE, <=0 => ly)
+    std::string wall_stress_model = "VISCOUS";  ///< "VISCOUS" | "QUADRATIC_CD" | "LOG_LAW"
+    double bed_Cd = 0.0025;                     ///< Coefficient de traînée quadratique au lit
+    bool fix_thermal_boussinesq_sign = false;   ///< Correction explicite du signe Boussinesq thermique (-beta)
 };
 
 } // namespace covof
