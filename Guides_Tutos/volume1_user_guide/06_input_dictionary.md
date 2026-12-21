@@ -241,7 +241,7 @@ Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. **C++17 et For
 | `sediment.scheme` | `string` | `"VSM_CVI"` | `"VSM_CVI"`, `"VSM_BILINEAR"`, `"EULERIAN_TVD"`, `"EULERIAN_UPWIND"` | Schéma d'advection-diffusion de $S$. |
 | `sediment.buoyancy_mode` | `string` | `"BOUSSINESQ"` | `"NONE"`, `"BOUSSINESQ"`, `"FULL_DENSITY"` | Couplage de flottabilité dans Navier-Stokes. |
 | `sediment.settling_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"RICHARDSON_ZAKI"` | Modèle de vitesse de chute $w_s(S)$ (`w_s0`, `S_max=0.65`, `rz_exponent=4.65`). |
-| `sediment.settling_splitting` | `string` | `"STRANG_VERTICAL"` | `"STRANG_VERTICAL"`, `"COMBINED_CVI"` | `STRANG_VERTICAL` recommandé pour conservation exacte et équilibre de Rouse. |
+| `sediment.settling_splitting` | `string` | `"STRANG_VERTICAL"` | `"STRANG_VERTICAL"`, `"COMBINED_CVI"` | `"STRANG_VERTICAL"` recommandé par défaut (conservation machine et équilibre de Rouse) ; `"COMBINED_CVI"` validé à $\le 4.15\times 10^{-8}$ sur courants convectifs `Cas 04`–`Cas 05`. |
 | `sediment.viscosity_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"KRIEGER_DOUGHERTY"` | Loi rhéologique multiplicatrice $\mu(S)$. |
 | `sediment.rho_s` / `beta_s` | `double` | `2650.0` / `-1.0` | $> 0$ / auto si $< 0$ | Densité des grains et excès relatif $\beta_S$. |
 | `sediment.bed_flux_enabled` | `boolean` | `true` | `true`, `false` | Active dépôt de Krone (`tau_cd`) et érosion de Parthéniades (`tau_ce`, `M_e`, `erodible_infinite_bed`, `initial_bed_mass`, `deposit_on_obstacles`). |

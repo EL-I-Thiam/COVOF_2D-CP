@@ -2878,20 +2878,29 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
                         double wa = pa.wx * pa.wy, wb = pb.wx * pb.wy, w_sum = wa + wb;
                         if (w_sum > 1.0e-30) {
                             const double m_sum = wa * pa.phi + wb * pb.phi;
-                            pa.x = std::clamp((wa * pa.x + wb * pb.x) / w_sum, mesh.xv(i), mesh.xv(i + 1));
-                            pa.y = std::clamp((wa * pa.y + wb * pb.y) / w_sum, y_lo_merge, mesh.yv(j + 1));
-                            double side = std::sqrt(w_sum);
-                            if (s_cfg.combined_sediment_mode) {
-                                pa.wx = std::min(wx_def, side);
-                                pa.wy = std::min(wy_def, side);
-                                pa.phi = m_sum / std::max(1.0e-30, pa.wx * pa.wy);
-                                if (!s_cfg.combined_bed_out) {
-                                    pa.y = std::clamp(pa.y, mesh.yv(j) + 0.5 * pa.wy, mesh.yv(j + 1) - 0.5 * pa.wy);
-                                }
+                            if (std::abs(pa.wx - pb.wx) <= 1.0e-12 * dx && w_sum <= pa.wx * dy * (1.0 + 1.0e-12)) {
+                                pa.wy = std::min(dy, w_sum / std::max(1.0e-30, pa.wx));
+                            } else if (std::abs(pa.wy - pb.wy) <= 1.0e-12 * dy && w_sum <= pa.wy * dx * (1.0 + 1.0e-12)) {
+                                pa.wx = std::min(dx, w_sum / std::max(1.0e-30, pa.wy));
                             } else {
-                                pa.wx = side;
-                                pa.wy = side;
-                                pa.phi = m_sum / w_sum;
+                                double scale_xy = std::sqrt(w_sum / std::max(1.0e-30, dx * dy));
+                                pa.wx = std::min(dx, dx * scale_xy);
+                                pa.wy = std::min(dy, dy * scale_xy);
+                                if (pa.wx * pa.wy < w_sum - 1.0e-30) {
+                                    if (pa.wx >= dx * (1.0 - 1.0e-12)) pa.wy = std::min(dy, w_sum / std::max(1.0e-30, pa.wx));
+                                    else if (pa.wy >= dy * (1.0 - 1.0e-12)) pa.wx = std::min(dx, w_sum / std::max(1.0e-30, pa.wy));
+                                }
+                            }
+                            pa.phi = m_sum / std::max(1.0e-30, pa.wx * pa.wy);
+                            pa.x = std::clamp((wa * pa.x + wb * pb.x) / w_sum,
+                                              mesh.xv(i) + 0.5 * pa.wx, mesh.xv(i + 1) - 0.5 * pa.wx);
+                            if (s_cfg.combined_sediment_mode && !s_cfg.combined_bed_out) {
+                                pa.y = std::clamp((wa * pa.y + wb * pb.y) / w_sum,
+                                                  mesh.yv(j) + 0.5 * pa.wy, mesh.yv(j + 1) - 0.5 * pa.wy);
+                            } else {
+                                pa.y = std::clamp((wa * pa.y + wb * pb.y) / w_sum,
+                                                  std::max(y_lo_merge, mesh.yv(j)) + ((s_cfg.combined_bed_out && j == 1 && mesh.is_boundary_bottom) ? 0.5 * pa.wy : 0.0),
+                                                  mesh.yv(j + 1) - 0.5 * pa.wy);
                             }
                         }
                         pb.active = false;
@@ -2907,28 +2916,7 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
                     const double x_new = xc + sx * dx;
                     const double y_new = yc + sy * dy;
 
-                    bool is_inlet_left   = (i == 1 && mesh.is_boundary_left && bc.left.phi_type == BCType::DIRICHLET &&
-                                            fields_np1.u[mesh.u_idx(1, j)] > 0.0 && (q == 0 || q == 2));
-                    bool is_inlet_bottom = (j == 1 && mesh.is_boundary_bottom && bc.bottom.phi_type == BCType::DIRICHLET &&
-                                            fields_np1.v[mesh.v_idx(i, 1)] > 0.0 && (q == 0 || q == 1));
-                    bool is_inlet_top    = (j == ny && mesh.is_boundary_top && bc.top.phi_type == BCType::DIRICHLET &&
-                                            fields_np1.v[mesh.v_idx(i, ny + 1)] < 0.0 && (q == 2 || q == 3));
-                    bool is_top_settling_clear = (s_cfg.clear_settling_top && j == ny && mesh.is_boundary_top &&
-                                                  bc.top.phi_type != BCType::DIRICHLET &&
-                                                  fields_np1.v[mesh.v_idx(i, ny + 1)] < 0.0 && (q == 2 || q == 3));
-                    if (is_inlet_left) {
-                        particles.push_back(VsmParticle{x_new, y_new, eval_boundary_scalar(bc.left, y_new), wx_def, wy_def, i, j, true});
-                        ops++;
-                    } else if (is_inlet_bottom) {
-                        particles.push_back(VsmParticle{x_new, y_new, eval_boundary_scalar(bc.bottom, x_new), wx_def, wy_def, i, j, true});
-                        ops++;
-                    } else if (is_inlet_top) {
-                        particles.push_back(VsmParticle{x_new, y_new, eval_boundary_scalar(bc.top, x_new), wx_def, wy_def, i, j, true});
-                        ops++;
-                    } else if (is_top_settling_clear) {
-                        particles.push_back(VsmParticle{x_new, y_new, 0.0, wx_def, wy_def, i, j, true});
-                        ops++;
-                    } else if (list.size() >= 2) {
+                    if (list.size() >= 2) {
                         // Division conservative d'un donneur interne (aucune masse fantôme créée)
                         size_t d_q = 0, d_pos = 0;
                         double max_w = -1.0;
@@ -2952,37 +2940,6 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
                     }
                 }
             }
-
-            if (s_cfg.combined_sediment_mode && is_top_clear_cell && fields_np1.v[mesh.v_idx(i, ny + 1)] < 0.0) {
-                std::vector<double> col_ymax(static_cast<size_t>(P), mesh.yv(j));
-                for (int q = 0; q < 4; ++q) {
-                    for (size_t idx : q_idx[q]) {
-                        const auto& p = particles[idx];
-                        if (!p.active) continue;
-                        double px0 = p.x - 0.5 * p.wx, px1 = p.x + 0.5 * p.wx;
-                        double py1 = p.y + 0.5 * p.wy;
-                        for (int s_bin = 0; s_bin < P; ++s_bin) {
-                            double bx0 = mesh.xv(i) + static_cast<double>(s_bin) * wx_def;
-                            double bx1 = bx0 + wx_def;
-                            if (std::min(px1, bx1) > std::max(px0, bx0) + 1.0e-12 * wx_def) {
-                                col_ymax[static_cast<size_t>(s_bin)] = std::max(col_ymax[static_cast<size_t>(s_bin)], py1);
-                            }
-                        }
-                    }
-                }
-                for (int s_bin = 0; s_bin < P; ++s_bin) {
-                    double gap = mesh.yv(j + 1) - col_ymax[static_cast<size_t>(s_bin)];
-                    while (gap > 1.0e-6 * dy) {
-                        double h_add = std::min(wy_def, gap);
-                        double x_new = mesh.xv(i) + (static_cast<double>(s_bin) + 0.5) * wx_def;
-                        double y_new = col_ymax[static_cast<size_t>(s_bin)] + 0.5 * h_add;
-                        particles.push_back(VsmParticle{x_new, y_new, 0.0, wx_def, h_add, i, j, true});
-                        col_ymax[static_cast<size_t>(s_bin)] += h_add;
-                        gap = mesh.yv(j + 1) - col_ymax[static_cast<size_t>(s_bin)];
-                        ops++;
-                    }
-                }
-            }
         }
     }
     particles.erase(std::remove_if(particles.begin(), particles.end(),
@@ -2991,44 +2948,41 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
     last_reseeding_ops = ops;
 
     // 2. Advection lagrangienne RK2 centrée (u^n -> u^{n+1})
-    const bool track_bottom_out = (s_cfg.combined_sediment_mode && s_cfg.combined_bed_out && mesh.is_boundary_bottom);
-    std::vector<double> p_below_pre;
-    if (track_bottom_out) {
-        p_below_pre.assign(particles.size(), 0.0);
-        for (size_t idx = 0; idx < particles.size(); ++idx) {
-            const auto& p = particles[idx];
-            if (!p.active) continue;
-            p_below_pre[idx] = std::max(0.0, std::min(0.0, p.y + 0.5 * p.wy) - (p.y - 0.5 * p.wy));
-        }
-    }
     advect_rk2(mesh, cfg_use, bc, fields_n, fields_np1, dt, s_cfg.combined_sediment_mode && s_cfg.combined_bed_out);
     if (s_cfg.combined_sediment_mode && s_cfg.combined_bed_out) {
-        if (combined_diag != nullptr) {
-            const int total_cells = mesh.nx_ghost * mesh.ny_ghost;
-            std::vector<double> adv_row(static_cast<size_t>(total_cells), 0.0);
-            if (track_bottom_out) {
-                for (size_t idx = 0; idx < particles.size(); ++idx) {
-                    auto& p = particles[idx];
-                    if (!p.active) continue;
-                    double below_post = std::max(0.0, std::min(0.0, p.y + 0.5 * p.wy) - (p.y - 0.5 * p.wy));
-                    double d_below = below_post - p_below_pre[idx];
-                    if (std::abs(d_below) > 0.0) {
-                        double xmin_p = p.x - 0.5 * p.wx, xmax_p = p.x + 0.5 * p.wx;
-                        int i_est = static_cast<int>(std::floor((p.x - mesh.xu(1)) / dx)) + 1;
+        const bool track_bottom_out = mesh.is_boundary_bottom;
+        const int total_cells = mesh.nx_ghost * mesh.ny_ghost;
+        std::vector<double> adv_row(static_cast<size_t>(total_cells), 0.0);
+        if (track_bottom_out) {
+            for (auto& p : particles) {
+                if (!p.active) continue;
+                const double ymin_p = p.y - 0.5 * p.wy;
+                const double ymax_p = p.y + 0.5 * p.wy;
+                if (ymin_p < 0.0) {
+                    const double d_below = std::min(p.wy, -ymin_p);
+                    if (d_below > 0.0 && combined_diag != nullptr) {
+                        const double xmin_p = p.x - 0.5 * p.wx, xmax_p = p.x + 0.5 * p.wx;
+                        const int i_est = static_cast<int>(std::floor((p.x - mesh.xu(1)) / dx)) + 1;
                         for (int di = -1; di <= 1; ++di) {
-                            int ci = i_est + di;
+                            const int ci = i_est + di;
                             if (ci < 0 || ci > nx + 1) continue;
-                            double ox = std::max(0.0, std::min(xmax_p, mesh.xv(ci + 1)) - std::max(xmin_p, mesh.xv(ci)));
+                            const double ox = std::max(0.0, std::min(xmax_p, mesh.xv(ci + 1)) - std::max(xmin_p, mesh.xv(ci)));
                             if (ox > 0.0) {
                                 adv_row[mesh.cell_idx(ci, 1)] += p.phi * d_below * (ox / dx);
                             }
                         }
                     }
-                    if (p.y + 0.5 * p.wy <= 1.0e-14 * dy) {
+                    // Découpe géométrique exacte sur le lit y=0 : aucune queue fantôme conservée sous y<0
+                    if (ymax_p <= 1.0e-14 * dy) {
                         p.active = false;
+                    } else {
+                        p.wy = ymax_p;
+                        p.y = 0.5 * ymax_p;
                     }
                 }
             }
+        }
+        if (combined_diag != nullptr) {
             // Échange collectif sur tous les rangs MPI (y compris !is_boundary_bottom) pour éviter tout interblocage
             MpiComm::accumulate_cell_halo(mesh, adv_row);
             if (track_bottom_out) {
@@ -3037,10 +2991,79 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
                     combined_diag->adv_out_bottom[static_cast<size_t>(i)] = adv_row[mesh.cell_idx(i, 1)];
                 }
             }
-        } else if (mesh.is_boundary_bottom) {
-            for (auto& p : particles) {
-                if (p.active && p.y + 0.5 * p.wy <= 1.0e-14 * dy) {
-                    p.active = false;
+        }
+    }
+
+    // 2.5 Injection lagrangienne exacte des bandes fluides entrantes sur frontières Dirichlet (u_n > 0)
+    for (int j = 1; j <= ny; ++j) {
+        const double yc = mesh.yc(j);
+        for (int i = 1; i <= nx; ++i) {
+            const int c_idx = mesh.cell_idx(i, j);
+            if (active_mask[c_idx] == 0) continue;
+
+            if (i == 1 && mesh.is_boundary_left && bc.left.phi_type == BCType::DIRICHLET) {
+                const double u_in = 0.5 * (fields_n.u[mesh.u_idx(1, j)] + fields_np1.u[mesh.u_idx(1, j)]);
+                if (u_in > 1.0e-14) {
+                    const double h_in = std::min(dx, u_in * dt);
+                    const int n_rows = std::max(1, static_cast<int>(std::ceil(h_in / wx_def)));
+                    const double w_row = h_in / static_cast<double>(n_rows);
+                    const double phi_b = eval_boundary_scalar(bc.left, yc);
+                    for (int r = 0; r < n_rows; ++r) {
+                        const double x_new = mesh.xv(1) + (static_cast<double>(r) + 0.5) * w_row;
+                        for (int s = 0; s < P; ++s) {
+                            const double y_new = mesh.yv(j) + (static_cast<double>(s) + 0.5) * wy_def;
+                            particles.push_back(VsmParticle{x_new, y_new, phi_b, w_row, wy_def, 1, j, true});
+                        }
+                    }
+                }
+            }
+            if (i == nx && mesh.is_boundary_right && bc.right.phi_type == BCType::DIRICHLET) {
+                const double u_in = -0.5 * (fields_n.u[mesh.u_idx(nx + 1, j)] + fields_np1.u[mesh.u_idx(nx + 1, j)]);
+                if (u_in > 1.0e-14) {
+                    const double h_in = std::min(dx, u_in * dt);
+                    const int n_rows = std::max(1, static_cast<int>(std::ceil(h_in / wx_def)));
+                    const double w_row = h_in / static_cast<double>(n_rows);
+                    const double phi_b = eval_boundary_scalar(bc.right, yc);
+                    for (int r = 0; r < n_rows; ++r) {
+                        const double x_new = mesh.xv(nx + 1) - (static_cast<double>(r) + 0.5) * w_row;
+                        for (int s = 0; s < P; ++s) {
+                            const double y_new = mesh.yv(j) + (static_cast<double>(s) + 0.5) * wy_def;
+                            particles.push_back(VsmParticle{x_new, y_new, phi_b, w_row, wy_def, nx, j, true});
+                        }
+                    }
+                }
+            }
+            if (j == 1 && mesh.is_boundary_bottom && bc.bottom.phi_type == BCType::DIRICHLET) {
+                const double v_in = 0.5 * (fields_n.v[mesh.v_idx(i, 1)] + fields_np1.v[mesh.v_idx(i, 1)]);
+                if (v_in > 1.0e-14) {
+                    const double h_in = std::min(dy, v_in * dt);
+                    const int n_rows = std::max(1, static_cast<int>(std::ceil(h_in / wy_def)));
+                    const double h_row = h_in / static_cast<double>(n_rows);
+                    const double phi_b = eval_boundary_scalar(bc.bottom, mesh.xc(i));
+                    for (int r = 0; r < n_rows; ++r) {
+                        const double y_new = mesh.yv(1) + (static_cast<double>(r) + 0.5) * h_row;
+                        for (int s = 0; s < P; ++s) {
+                            const double x_new = mesh.xv(i) + (static_cast<double>(s) + 0.5) * wx_def;
+                            particles.push_back(VsmParticle{x_new, y_new, phi_b, wx_def, h_row, i, 1, true});
+                        }
+                    }
+                }
+            }
+            if (j == ny && mesh.is_boundary_top &&
+                (bc.top.phi_type == BCType::DIRICHLET || (s_cfg.combined_sediment_mode && s_cfg.clear_settling_top))) {
+                const double v_in = -0.5 * (fields_n.v[mesh.v_idx(i, ny + 1)] + fields_np1.v[mesh.v_idx(i, ny + 1)]);
+                if (v_in > 1.0e-14) {
+                    const double h_in = std::min(dy, v_in * dt);
+                    const int n_rows = std::max(1, static_cast<int>(std::ceil(h_in / wy_def)));
+                    const double h_row = h_in / static_cast<double>(n_rows);
+                    const double phi_b = (bc.top.phi_type == BCType::DIRICHLET) ? eval_boundary_scalar(bc.top, mesh.xc(i)) : 0.0;
+                    for (int r = 0; r < n_rows; ++r) {
+                        const double y_new = mesh.yv(ny + 1) - (static_cast<double>(r) + 0.5) * h_row;
+                        for (int s = 0; s < P; ++s) {
+                            const double x_new = mesh.xv(i) + (static_cast<double>(s) + 0.5) * wx_def;
+                            particles.push_back(VsmParticle{x_new, y_new, phi_b, wx_def, h_row, i, ny, true});
+                        }
+                    }
                 }
             }
         }
@@ -3123,9 +3146,8 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
     // 5. P2G conservative masquée sur cellules actives
     const int total = mesh.nx_ghost * mesh.ny_ghost;
     const double cell_area_ref = dx * dy;
-    const bool allow_bot_ghost = (s_cfg.combined_sediment_mode && s_cfg.combined_bed_out);
     last_active_mask = active_mask;
-    accumulate_p2g_overlaps(mesh, particles, active_mask.data(), allow_bot_ghost, !allow_bot_ghost, last_num_acc, last_den_acc);
+    accumulate_p2g_overlaps(mesh, particles, active_mask.data(), false, true, last_num_acc, last_den_acc);
 
     std::vector<int> cons_mask(static_cast<size_t>(total), 0);
     last_vol_p2g.assign(static_cast<size_t>(total), cell_area_ref);
@@ -3135,16 +3157,17 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
             if (active_mask[idx] == 0) continue;
             const bool is_top_clear_cell = s_cfg.clear_settling_top &&
                 (j == ny && mesh.is_boundary_top && bc.top.phi_type != BCType::DIRICHLET);
-            const bool is_bot_out_cell = s_cfg.combined_sediment_mode && s_cfg.combined_bed_out &&
-                (j == 1 && mesh.is_boundary_bottom);
             const bool is_open_dir =
-                (i == 1 && mesh.is_boundary_left && bc.left.phi_type == BCType::DIRICHLET) ||
-                (i == nx && mesh.is_boundary_right && bc.right.phi_type == BCType::DIRICHLET) ||
-                (j == 1 && mesh.is_boundary_bottom && bc.bottom.phi_type == BCType::DIRICHLET) ||
-                (j == ny && mesh.is_boundary_top && bc.top.phi_type == BCType::DIRICHLET);
-            if (is_top_clear_cell || is_bot_out_cell || is_open_dir) {
+                (i == 1 && mesh.is_boundary_left && bc.left.phi_type == BCType::DIRICHLET && fields_np1.u[mesh.u_idx(1, j)] > 0.0) ||
+                (i == nx && mesh.is_boundary_right && bc.right.phi_type == BCType::DIRICHLET && fields_np1.u[mesh.u_idx(nx + 1, j)] < 0.0) ||
+                (j == 1 && mesh.is_boundary_bottom && bc.bottom.phi_type == BCType::DIRICHLET && fields_np1.v[mesh.v_idx(i, 1)] > 0.0) ||
+                (j == ny && mesh.is_boundary_top && bc.top.phi_type == BCType::DIRICHLET && fields_np1.v[mesh.v_idx(i, ny + 1)] < 0.0);
+            if (is_open_dir) {
                 cons_mask[idx] = 0;
                 last_vol_p2g[idx] = std::max(cell_area_ref, last_den_acc[idx]);
+            } else if (is_top_clear_cell && !s_cfg.combined_sediment_mode) {
+                cons_mask[idx] = 0;
+                last_vol_p2g[idx] = cell_area_ref;
             } else {
                 cons_mask[idx] = 1;
                 last_vol_p2g[idx] = cell_area_ref;
@@ -3429,7 +3452,7 @@ void ScalarVsmSolver::step_sediment(const Mesh2D& mesh, const VsmConfig& vsm_cfg
     s_adv_vsm.sources.clear();
     s_adv_vsm.clear_settling_top = (use_combined_cvi && gy <= 0.0);
     s_adv_vsm.combined_sediment_mode = (use_combined_cvi && gy <= 0.0);
-    s_adv_vsm.combined_bed_out = (use_combined_cvi && gy <= 0.0 && sed_cfg.bed_flux_enabled);
+    s_adv_vsm.combined_bed_out = (use_combined_cvi && gy <= 0.0);
 
     CombinedP2GDiagnostics comb_diag;
     if (use_combined_cvi) {
@@ -3442,10 +3465,13 @@ void ScalarVsmSolver::step_sediment(const Mesh2D& mesh, const VsmConfig& vsm_cfg
         const int v_ny = ny + (mesh.is_boundary_top ? 1 : 0);
         for (int j = 1; j <= v_ny; ++j) {
             for (int i = i_min; i <= i_max; ++i) {
-                if (j == 1 && mesh.is_boundary_bottom && !sed_cfg.bed_flux_enabled) continue;
                 int idx_dn = mesh.cell_idx(i, std::max(0, j - 1));
                 int idx_up = mesh.cell_idx(i, std::min(ny + 1, j));
-                if (active_mask[idx_dn] != 0 && active_mask[idx_up] != 0) {
+                const bool dn_act = (active_mask[idx_dn] != 0);
+                const bool up_act = (active_mask[idx_up] != 0);
+                const bool up_solid = (sed_cfg.mask_obstacles && !fields_np1.solid_mask.empty() && fields_np1.solid_mask[idx_up] != 0);
+                const bool up_air = (gy <= 0.0 && dn_act && !up_act && !up_solid);
+                if ((dn_act && up_act) || up_air) {
                     int vidx = mesh.v_idx(i, j);
                     fn_eff.v[vidx]   += v_sed;
                     fnp1_eff.v[vidx] += v_sed;
@@ -3474,12 +3500,6 @@ void ScalarVsmSolver::step_sediment(const Mesh2D& mesh, const VsmConfig& vsm_cfg
             for (int j = 1; j <= ny; ++j) {
                 int idx = mesh.cell_idx(i, j);
                 if (active_mask[idx] == 0) continue;
-
-                if ((j < ny || !mesh.is_boundary_top) && active_mask[mesh.cell_idx(i, j + 1)] == 0) {
-                    const double s_top = std::max(0.0, S[idx]);
-                    const double d_top = std::min(sed_cfg.w_s0 * s_top, s_top * dy / dt);
-                    S[idx] = std::max(0.0, S[idx] - (dt / dy) * d_top);
-                }
 
                 bool is_bottom_bed = (j == 1 && mesh.is_boundary_bottom);
                 bool is_obs_top = (sed_cfg.deposit_on_obstacles && !is_bottom_bed &&
@@ -3588,8 +3608,7 @@ void ScalarVsmSolver::step_sediment(const Mesh2D& mesh, const VsmConfig& vsm_cfg
 
     // 3. Mise à jour FLIP conservative et positive par recouvrement exact (COMBINED_CVI et STRANG_VERTICAL)
     if (last_num_acc.size() == S.size() && last_den_acc.size() == S.size() && last_vol_p2g.size() == S.size()) {
-        const bool allow_bot_ghost = s_adv_vsm.combined_sediment_mode && s_adv_vsm.combined_bed_out;
-        apply_conservative_overlap_flip(mesh, particles, active_mask.data(), allow_bot_ghost, !allow_bot_ghost,
+        apply_conservative_overlap_flip(mesh, particles, active_mask.data(), false, true,
                                         true, last_num_acc, last_den_acc, last_vol_p2g, S_star, S);
     }
 }

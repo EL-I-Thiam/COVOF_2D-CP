@@ -142,7 +142,7 @@ Indépendamment de la condition hydrodynamique, chaque bord supporte `T_type` (t
 
 Lors de l'advection RK2-Heun (`advect_rk2`), les positions prédites $\mathbf{x}_p^*$ sont traitées de manière cohérente avec les frontières physiques :
 - Sur bord `"PERIODIC"` : repliement modulo $L_x$ ou $L_y$ dans $[0, L_x[ \times [0, L_y[$.
-- Sur bord physique non périodique : maintien à $\epsilon_b \Delta x$ à l'intérieur des parois lors de la sous-étape d'évaluation de vitesse (réflexion sur parois `FREE_SLIP`, suppression ou sortie en zone pure hors domaine, et ré-ensemencement continu à la buse pour `JET_INLET`).
+- Sur bord physique non périodique : maintien à $\epsilon_b \Delta x$ à l'intérieur des parois lors de la sous-étape d'évaluation de vitesse (réflexion sur parois `FREE_SLIP`, découpe géométrique exacte sur le lit $y=0$ en régime `COMBINED_CVI`, suppression aux sorties `NEUMANN`, et injection lagrangienne exacte de bandes entrantes d'épaisseur $|u_n|\Delta t$ sur toute entrée `DIRICHLET` dont `JET_INLET`).
 
 ---
 

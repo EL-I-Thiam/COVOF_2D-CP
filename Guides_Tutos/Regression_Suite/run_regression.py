@@ -627,22 +627,23 @@ def evaluate_single(case: Dict[str, Any], engine: str, timeout_s: int) -> Tuple[
                 notes.append(f"{sn}:dx_front={adv:.2f}m")
 
         elif check_kind == "turbidity_weir":
-            _, out_dir, _, _, _ = sub_outputs["main"]
-            rows = read_all_csv_rows(out_dir / "sediment_diagnostics.csv")
-            assert rows, "sediment_diagnostics.csv manquant"
-            r0, r1 = rows[0], rows[-1]
-            drift = abs(r1["mass_total"] - r0["mass_total"]) / max(1e-15, r0["mass_total"])
-            metrics.update({
-                "mass_drift": drift,
-                "air_leak": r1["mass_air_leak"],
-                "solid_leak": r1["mass_solid_leak"],
-                "mass_deposited": r1["mass_deposited"],
-            })
-            assert r1["S_min"] >= -1e-12
-            assert r1["mass_air_leak"] <= thr["max_air_leak"]
-            assert r1["mass_solid_leak"] <= thr["max_solid_leak"]
-            assert drift <= thr["max_mass_drift"]
-            notes.append(f"drift={drift:.2e}, dep={r1['mass_deposited']:.4f}")
+            for sn, (_, out_dir, _, _, _) in sub_outputs.items():
+                rows = read_all_csv_rows(out_dir / "sediment_diagnostics.csv")
+                assert rows, f"{sn}: sediment_diagnostics.csv manquant"
+                r0, r1 = rows[0], rows[-1]
+                drift = abs(r1["mass_total"] - r0["mass_total"]) / max(1e-15, r0["mass_total"])
+                pfx = "" if sn == "main" else f"{sn}_"
+                metrics.update({
+                    f"{pfx}mass_drift": drift,
+                    f"{pfx}air_leak": r1["mass_air_leak"],
+                    f"{pfx}solid_leak": r1["mass_solid_leak"],
+                    f"{pfx}mass_deposited": r1["mass_deposited"],
+                })
+                assert r1["S_min"] >= -1e-12, f"{sn}: S_min={r1['S_min']}"
+                assert r1["mass_air_leak"] <= thr["max_air_leak"], f"{sn}: air_leak={r1['mass_air_leak']}"
+                assert r1["mass_solid_leak"] <= thr["max_solid_leak"], f"{sn}: solid_leak={r1['mass_solid_leak']}"
+                assert drift <= thr["max_mass_drift"], f"{sn}: mass_drift={drift:.3e}"
+                notes.append(f"{sn}:drift={drift:.2e},dep={r1['mass_deposited']:.4f}")
 
         elif check_kind == "turbulence_les":
             for sn, (_, out_dir, _, _, _) in sub_outputs.items():
@@ -835,7 +836,7 @@ def main() -> int:
                 eng_res[eng] = {"passed": ok, "elapsed_s": dt_e, "metrics": met, "note": note}
                 if not ok:
                     case_ok = False
-                elif baseline:
+                elif baseline and not args.update_baseline:
                     alerts = check_baseline_drift(cid, eng, met, baseline)
                     if alerts:
                         baseline_alerts.extend([f"[{eng}] {a}" for a in alerts])

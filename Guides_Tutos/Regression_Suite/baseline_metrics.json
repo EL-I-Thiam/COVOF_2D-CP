@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-20T22:02:34Z",
+  "generated_utc": "2026-12-21T00:22:00Z",
   "cases": {
     "R01a_laplacian_dirichlet_cg": {
       "cpp": {
@@ -276,7 +276,7 @@
         "weir_vsm_mpi4_mass_water": 0.03125,
         "weir_vsm_mpi4_air_leak": 0.0,
         "weir_vsm_mpi4_solid_leak": 0.0,
-        "jet_vsm_mass_water": 0.0054567252015,
+        "jet_vsm_mass_water": 0.013787814771,
         "jet_vsm_air_leak": 0.0,
         "jet_vsm_solid_leak": 0.0
       },
@@ -284,7 +284,7 @@
         "weir_vsm_mpi4_mass_water": 0.03125,
         "weir_vsm_mpi4_air_leak": 0.0,
         "weir_vsm_mpi4_solid_leak": 0.0,
-        "jet_vsm_mass_water": 0.0054567676739,
+        "jet_vsm_mass_water": 0.013914455032,
         "jet_vsm_air_leak": 0.0,
         "jet_vsm_solid_leak": 0.0
       }
@@ -295,28 +295,28 @@
         "rouse_vsm_S_max": 0.022272614431,
         "rouse_tvd_mass_drift": 0.0,
         "rouse_tvd_S_max": 0.02227261489,
-        "rouse_comb_mass_drift": 0.0,
-        "rouse_comb_S_max": 0.022122112513,
+        "rouse_comb_mass_drift": 1.2900000078558405e-08,
+        "rouse_comb_S_max": 0.022268285945,
         "drop_rz_mass_drift": 0.0,
         "drop_rz_S_max": 0.10821211715,
-        "erosion_kp_mass_drift": 0.13151906764,
-        "erosion_kp_S_max": 10.191053469,
+        "erosion_kp_mass_drift": 0.13460534475999997,
+        "erosion_kp_S_max": 9.9462990805,
         "erosion_bed_deposited": 0.0,
-        "erosion_suspended": 0.43424046618
+        "erosion_suspended": 0.43269732762
       },
       "fortran": {
         "rouse_vsm_mass_drift": 0.0,
         "rouse_vsm_S_max": 0.022272614431,
         "rouse_tvd_mass_drift": 0.0,
         "rouse_tvd_S_max": 0.02227261489,
-        "rouse_comb_mass_drift": 0.0,
-        "rouse_comb_S_max": 0.022122112513,
+        "rouse_comb_mass_drift": 1.2900000078558405e-08,
+        "rouse_comb_S_max": 0.022268285945,
         "drop_rz_mass_drift": 0.0,
         "drop_rz_S_max": 0.10821211715,
-        "erosion_kp_mass_drift": 0.13151906764,
-        "erosion_kp_S_max": 10.115963523,
+        "erosion_kp_mass_drift": 0.13290552379999998,
+        "erosion_kp_S_max": 9.9462990805,
         "erosion_bed_deposited": 0.0,
-        "erosion_suspended": 0.43424046618
+        "erosion_suspended": 0.4335472381
       }
     },
     "R16_turbidity_lock_exchange_bouss_full_kd": {
@@ -326,7 +326,9 @@
         "full_kd_front_adv": 1.5499999999999998,
         "full_kd_mass_drift": 0.0,
         "ws_settling_front_adv": 0.3500000000000001,
-        "ws_settling_mass_drift": 0.0
+        "ws_settling_mass_drift": 0.0,
+        "ws_settling_comb_front_adv": 0.3500000000000001,
+        "ws_settling_comb_mass_drift": 3.999994779846361e-11
       },
       "fortran": {
         "bouss_front_adv": 0.5499999999999998,
@@ -334,7 +336,9 @@
         "full_kd_front_adv": 1.5499999999999998,
         "full_kd_mass_drift": 0.0,
         "ws_settling_front_adv": 0.3500000000000001,
-        "ws_settling_mass_drift": 0.0
+        "ws_settling_mass_drift": 0.0,
+        "ws_settling_comb_front_adv": 0.3500000000000001,
+        "ws_settling_comb_mass_drift": 3.999994779846361e-11
       }
     },
     "R17_turbidity_weir_vof_mpi": {
@@ -342,13 +346,21 @@
         "mass_drift": 2.5181327028839924e-11,
         "air_leak": 0.0,
         "solid_leak": 0.0,
-        "mass_deposited": 0.030099831394
+        "mass_deposited": 0.030099831394,
+        "comb_mass_drift": 2.880747568811157e-08,
+        "comb_air_leak": 0.0,
+        "comb_solid_leak": 0.0,
+        "comb_mass_deposited": 0.030091853603
       },
       "fortran": {
         "mass_drift": 2.5181327028839924e-11,
         "air_leak": 0.0,
         "solid_leak": 0.0,
-        "mass_deposited": 0.030099877665
+        "mass_deposited": 0.030099877665,
+        "comb_mass_drift": 2.8883019843928877e-08,
+        "comb_air_leak": 0.0,
+        "comb_solid_leak": 0.0,
+        "comb_mass_deposited": 0.030091855005
       }
     },
     "R18_turbulence_les_models_and_river": {
@@ -361,8 +373,8 @@
         "pois_smag_none_mut_wall": 0.00032807492293939774,
         "pois_vreman_mut_max": 6.686605310400305e-16,
         "pois_vreman_mut_wall": 3.700851575602435e-16,
-        "river_wale_mpi4_mut_max": 0.7829935565047628,
-        "river_wale_mpi4_mut_wall": 0.0074324901959768284,
+        "river_wale_mpi4_mut_max": 0.7829047022636673,
+        "river_wale_mpi4_mut_wall": 0.007422763905634372,
         "river_phi_mass": 0.01875
       },
       "fortran": {
@@ -374,8 +386,8 @@
         "pois_smag_none_mut_wall": 0.000328074923,
         "pois_vreman_mut_max": 6.69423687e-16,
         "pois_vreman_mut_wall": 3.70475213e-16,
-        "river_wale_mpi4_mut_max": 0.783115463,
-        "river_wale_mpi4_mut_wall": 0.00742554171,
+        "river_wale_mpi4_mut_max": 0.78313004,
+        "river_wale_mpi4_mut_wall": 0.0074179122,
         "river_phi_mass": 0.01875
       }
     },

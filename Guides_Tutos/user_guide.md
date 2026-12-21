@@ -875,12 +875,13 @@ Pour résoudre l'advection-diffusion scalaire à grand nombre de Péclet ($Pe_h 
    - Sur les cellules intérieures conservatives, la concentration brute $\Phi^*_{i,j} = M_{i,j}^{\text{num}} / (\Delta x \Delta y)$ préserve exactement la masse totale, tandis qu'un lisseur FCT local Jacobi vers les 8 voisins actifs (flux borné par $0.125 \times \text{cap\_sum}$ et piloté par convergence globale `loc_moved <= 1e-30`) résorbe les sur-oscillations dans les bornes locales $[\Phi^{\text{lo}}_{i,j}, \Phi^{\text{hi}}_{i,j}]$ de l'estimateur $\tilde{\Phi}$.
 5. **Diffusion implicite masquée (`solve_diffusion_coupled`) :** résolution Euler implicite ($\theta=1$) ou Crank-Nicolson ($\theta=0.5$) par **BiCGSTAB2-Jacobi** (`tol = 1e-13`) avec redémarrage automatique du vecteur ombre sur breakdown (`r0_hat = r`). Les faces adjacentes à l'air ($C < C_{\text{th}}$) ou au solide reçoivent une diffusivité nulle (Neumann homogène exact), et la diffusivité effective turbulente est moyennée harmoniquement aux faces actives.
 6. **Mise à jour FLIP conservative par recouvrement (`apply_conservative_overlap_flip`) :** rétro-projette exactement l'écart massique $(\Phi^{n+1}_{i,j} - \Phi^*_{i,j})\Delta x \Delta y$ sur les particules selon leurs poids $|\mathcal{B}_p \cap \Omega_{i,j}|$ afin de conserver la masse à la précision machine.
-7. **Élagage et ré-ensemencement structuré (`prune_and_reseed`) :**
-   - `SUBQUADRANT_2X2` (recommandé) : fusion conservative au sein des sous-quadrants surpeuplés ($> \text{max\_per\_quadrant}$) et division conservative interne (ou injection Dirichlet aux entrées) dans les sous-quadrants vides.
+7. **Élagage, injection d'entrée exacte et ré-ensemencement (`prune_and_reseed` + bande entrante) :**
+   - `SUBQUADRANT_2X2` (recommandé) : fusion conservative préservant la largeur de bande dans les sous-quadrants surpeuplés ($> \text{max\_per\_quadrant}$) et division conservative interne dans les sous-quadrants vides.
+   - Injection lagrangienne exacte post-advection sur les frontières `DIRICHLET` entrantes ($u_n > 0$, incluant `JET_INLET`) par bandes d'épaisseur $h_{\mathrm{in}} = \min(\Delta n, |u_n|\Delta t)$ sans dépendance au ré-ensemencement de sous-quadrants vides.
    - `CELL_R1_R2` (historique cellulaire) et `NONE` (sans ré-ensemencement).
 
-> **Comparaison avec `EULERIAN_TVD` et choix du splitting sédimentaire :**  
-> Le solveur propose également les schémas conservatifs de référence `EULERIAN_TVD` (Superbee) et `EULERIAN_UPWIND`. Sur les cas à grand Péclet pur (`Cas 01`), `VSM_CVI` réduit l'erreur $L_2$ d'un facteur $17\times$ à $55\times$ face à `EULERIAN_TVD` avec conservation $\sim 10^{-14}$, moyennant un surcoût CPU en transport pur (réduit à $< 15\%$ dès qu'un écoulement Navier-Stokes VOF est résolu). Pour le transport sédimentaire (`step_sediment`), le mode **`STRANG_VERTICAL`** (sous-pas vertical 1D TVD conservatif + flux Krone/Parthéniades symétrisés avant/après diffusion) est recommandé par défaut plutôt que `COMBINED_CVI`, car il garantit la conservation exacte de la masse (`0.00e+00`) et la convergence sur les équilibres diffusifs de Rouse.
+> **Comparaison avec `EULERIAN_TVD` et arbitrage `STRANG_VERTICAL` vs `COMBINED_CVI` :**  
+> Le solveur propose également les schémas conservatifs de référence `EULERIAN_TVD` (Superbee) et `EULERIAN_UPWIND`. Sur les cas à grand Péclet pur (`Cas 01`), `VSM_CVI` réduit l'erreur $L_2$ d'un facteur $17\times$ à $55\times$ face à `EULERIAN_TVD` avec conservation $\sim 10^{-14}$, moyennant un surcoût CPU en transport pur (réduit à $< 15\%$ dès qu'un écoulement Navier-Stokes VOF est résolu). Pour le transport sédimentaire (`step_sediment`), **`STRANG_VERTICAL`** (sous-pas vertical 1D TVD conservatif + flux Krone/Parthéniades symétrisés avant/après diffusion) reste recommandé par défaut pour la conservation machine (`0.00e+00`) et la précision sur les équilibres diffusifs de Rouse ($L_2 = 7.82\times 10^{-7}$), tandis que **`COMBINED_CVI`** (advection couplée sur $\mathbf{u} - w_s\mathbf{e}_y$, découpe exacte au lit $y=0$ et bandes d'eau claire post-advection) est validé à $\le 4.15\times 10^{-8}$ sur les courants de turbidité convectifs (`Cas 04`–`Cas 05`, VOF et MPI `np=4`).
 
 ### 2. Discrétisation du Tenseur des Vitesses LES sur Grille MAC
 
@@ -1029,7 +1030,7 @@ Indépendamment de la condition hydrodynamique, chaque bord supporte `T_type` (t
 
 Lors de l'advection RK2-Heun (`advect_rk2`), les positions prédites $\mathbf{x}_p^*$ sont traitées de manière cohérente avec les frontières physiques :
 - Sur bord `"PERIODIC"` : repliement modulo $L_x$ ou $L_y$ dans $[0, L_x[ \times [0, L_y[$.
-- Sur bord physique non périodique : maintien à $\epsilon_b \Delta x$ à l'intérieur des parois lors de la sous-étape d'évaluation de vitesse (réflexion sur parois `FREE_SLIP`, suppression ou sortie en zone pure hors domaine, et ré-ensemencement continu à la buse pour `JET_INLET`).
+- Sur bord physique non périodique : maintien à $\epsilon_b \Delta x$ à l'intérieur des parois lors de la sous-étape d'évaluation de vitesse (réflexion sur parois `FREE_SLIP`, découpe géométrique exacte sur le lit $y=0$ en régime `COMBINED_CVI`, suppression aux sorties `NEUMANN`, et injection lagrangienne exacte de bandes entrantes d'épaisseur $|u_n|\Delta t$ sur toute entrée `DIRICHLET` dont `JET_INLET`).
 
 ---
 
@@ -1297,7 +1298,7 @@ Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. **C++17 et For
 | `sediment.scheme` | `string` | `"VSM_CVI"` | `"VSM_CVI"`, `"VSM_BILINEAR"`, `"EULERIAN_TVD"`, `"EULERIAN_UPWIND"` | Schéma d'advection-diffusion de $S$. |
 | `sediment.buoyancy_mode` | `string` | `"BOUSSINESQ"` | `"NONE"`, `"BOUSSINESQ"`, `"FULL_DENSITY"` | Couplage de flottabilité dans Navier-Stokes. |
 | `sediment.settling_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"RICHARDSON_ZAKI"` | Modèle de vitesse de chute $w_s(S)$ (`w_s0`, `S_max=0.65`, `rz_exponent=4.65`). |
-| `sediment.settling_splitting` | `string` | `"STRANG_VERTICAL"` | `"STRANG_VERTICAL"`, `"COMBINED_CVI"` | `STRANG_VERTICAL` recommandé pour conservation exacte et équilibre de Rouse. |
+| `sediment.settling_splitting` | `string` | `"STRANG_VERTICAL"` | `"STRANG_VERTICAL"`, `"COMBINED_CVI"` | `"STRANG_VERTICAL"` recommandé par défaut (conservation machine et équilibre de Rouse) ; `"COMBINED_CVI"` validé à $\le 4.15\times 10^{-8}$ sur courants convectifs `Cas 04`–`Cas 05`. |
 | `sediment.viscosity_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"KRIEGER_DOUGHERTY"` | Loi rhéologique multiplicatrice $\mu(S)$. |
 | `sediment.rho_s` / `beta_s` | `double` | `2650.0` / `-1.0` | $> 0$ / auto si $< 0$ | Densité des grains et excès relatif $\beta_S$. |
 | `sediment.bed_flux_enabled` | `boolean` | `true` | `true`, `false` | Active dépôt de Krone (`tau_cd`) et érosion de Parthéniades (`tau_ce`, `M_e`, `erodible_infinite_bed`, `initial_bed_mass`, `deposit_on_obstacles`). |

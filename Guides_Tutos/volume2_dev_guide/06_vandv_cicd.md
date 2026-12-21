@@ -1,6 +1,6 @@
 # Vérification, Validation (V&V), Parité Dual-Code et Assurance Qualité
 
-Le développement d'un solveur bi-fluide à suivi d'interface (FC-WY-CVI-Marker + Navier-Stokes + Pénalisation de Brinkman) exige une discipline de **Vérification et Validation (V&V)** stricte et reproductible. Dans l'architecture **COVOF 2D**, la vérification repose sur deux piliers complémentaires : l'exécution automatisée du protocole à trois paliers `verify_cvi_markers.py` (Noyau mathématique, Physique capillaire/cinématique, Parité MPI), et les campagnes multi-cas orchestrées sous `VALIDATION_TOTALE/`. L'architecture étant strictement **dual-code** (`COVOF_2D-C++` en C++17 et `COVOF_2D-FORTRAN` en Fortran 2018), toute évolution d'algorithme doit préserver la parité numérique entre les deux implémentations.
+Le développement d'un solveur bi-fluide à suivi d'interface (FC-WY-CVI-Marker + VSM-CVI + Sédiments/LES + Navier-Stokes + Pénalisation de Brinkman) exige une discipline de **Vérification et Validation (V&V)** stricte et reproductible. Dans l'architecture **COVOF 2D**, la vérification repose sur trois piliers complémentaires : l'exécution automatisée du protocole à trois paliers `verify_cvi_markers.py` (Noyau mathématique, Physique capillaire/cinématique, Parité MPI), la suite de régression unifiée `< 30 min` **`Guides_Tutos/Regression_Suite/`** (23 groupes `R00`–`R19` couvrant toutes les méthodes des deux solveurs), et les campagnes lourdes orchestrées sous `VALIDATION_TOTALE/`. L'architecture étant strictement **dual-code** (`COVOF_2D-C++` en C++17 et `COVOF_2D-FORTRAN` en Fortran 2018), toute évolution d'algorithme doit préserver la parité numérique entre les deux implémentations.
 
 ---
 
@@ -11,10 +11,10 @@ L'architecture de vérification de COVOF 2D sépare la vérification mathématiq
 | Niveau | Objet vérifié | Outils & Cibles réelles | Critère de succès |
 | :--- | :--- | :--- | :--- |
 | **Niveau 1 : Noyaux & Analytique** | Divergence CVI analytique & DF, opérateurs elliptiques, écoulements exacts | `verify_cvi_markers.py` (Palier 1), modes internes `"LAPLACIAN"`, `"CAS_3_7"`, `"CAS_3_8"`, `"VORTEX_ADVECTION"` | $\|\nabla\cdot\mathbf{u}\|_{\text{ana}} < 10^{-13}$, $\|\nabla\cdot\mathbf{u}\|_{\text{DF}} < 10^{-10}$, convergence $L^2 / L^\infty$ d'ordre 2 |
-| **Niveau 2 : Parité Dual-Code & MPI** | Régression capillaire (Young-Laplace), advection non-linéaire (Rider-Kothe), décomposition MPI | `verify_cvi_markers.py` (Paliers 2 & 3), `covof2d_cpp` vs `covof2d_fortran` (`np=1` vs `mpirun -np 4`) | $\Delta\kappa_{\text{MPI}} < 10^{-5}$, invariance exacte `n_markers(np=1) == n_markers(np=4)` |
+| **Niveau 2 : Régression Unifiée & Parité Dual-Code/MPI** | Parité C++17 / Fortran 2018, MPI `-np 4`, invariance capillaire/VSM/LES/compressible | `Guides_Tutos/Regression_Suite/run_regression.sh` (`R00`–`R19`, $< 30\,\text{min}$), `verify_cvi_markers.py` (Paliers 2 & 3) | 23/23 groupes **PASS**, dérive nulle vs `baseline_metrics.json`, $\Delta\kappa_{\text{MPI}} < 10^{-5}$ |
 | **Niveau 3 : Campagnes V&V** | 12 cas rapides (`Run_Valide-CASES`) + 9 cas avancés (`Run_CASES`) + 8 campagnes CVI-Marqueurs | `VALIDATION_TOTALE/Run_Valide-CASES/run_all_validations.sh`, `Run_CASES/`, `RUN_FC-WY-CVI-Marker/` | Accord avec solutions analytiques / benchmarks (Ghia, Armaly, De Vahl Davis, Faxén, Lamb, Hinze) |
 
-> **Note sur l'infrastructure de test du dépôt :** COVOF 2D n'utilise pas de framework de test externe (ni Catch2, ni GoogleTest, ni pFUnit) et ne dispose pas de pipeline GitHub Actions sur le dépôt. Un binaire utilitaire compilé `COVOF_2D-C++/bin/test_solver` existe en complément, mais la suite officielle de non-régression pour le couplage marqueurs-VOF et le solveur dual-code repose sur les scripts Python/Shell et les modes de validation intégrés à `Simulation` / `module_simulation`.
+> **Note sur l'infrastructure de test du dépôt :** COVOF 2D n'utilise pas de framework de test externe (ni Catch2, ni GoogleTest, ni pFUnit) et ne dispose pas de pipeline GitHub Actions sur le dépôt. Un binaire utilitaire compilé `COVOF_2D-C++/bin/test_solver` existe en complément, mais l'intégration continue locale repose sur la suite unifiée `Guides_Tutos/Regression_Suite/`, `verify_cvi_markers.py` et les scripts de `VALIDATION_TOTALE/`.
 
 ---
 
@@ -127,6 +127,49 @@ Les campagnes dédiées au **transport scalaire environnemental VSM-CVI, sédime
 * `05_cas_courant_turbidite_seuil_vof_mpi` (32 runs — couplage complet VOF-CVI + seuil Brinkman + sédiments en MPI `np=4`) ;
 * `06_cas_turbulence_les_wale_seuil_vof_transport` (34 runs — invariants `WALE`/`VREMAN`/`VAN_DRIEST`, Rouse turbulent, cylindre $Re=2000$ et seuil $Re=3.25\times 10^5$).
 
+### 6.4.3 Suite de Régression Unifiée `< 30 min` (`Guides_Tutos/Regression_Suite/`)
+
+Pour éviter de relancer les campagnes complètes multi-heures à chaque commit tout en couvrant **100 % des briques numériques implémentées**, `Guides_Tutos/Regression_Suite/` fournit une suite autonome, rapide et dual-code (`covof2d_cpp` + `covof2d_fortran`) contrôlant automatiquement la précision physique, la parité inter-langages, l'invariance MPI (`-np 4`) et la non-dérive par rapport à une référence enregistrée :
+
+* **Organisation des fichiers :**
+  * `run_regression.sh` / `run_regression.py` : orchestrateur principal générant les JSON isolés dans `cases/`, exécutant les solveurs dans `output/`, validant les assertions et produisant `reports/regression_report.md` et `reports/regression_results.json`.
+  * `regression_cases.py` et `templates/` : catalogue des **23 groupes de test (`R00` à `R19`)** dérivés de `VALIDATION_TOTALE/` et autonomes grâce aux modèles JSON embarqués dans `templates/`.
+  * `baseline_metrics.json` : empreinte de référence des métriques saines pour détection automatique des dérives.
+
+* **Couverture fonctionnelle des 23 groupes (`R00`–`R19`) :**
+
+| Groupe | Cas inclus | Profils | Méthodes & Modules Vérifiés |
+| :--- | :--- | :--- | :--- |
+| **`G0_CVI_Math`** | `R00_cvi_math_solenoidality` | `quick` | Solénoïdalité analytique et DF de `CVI_RK2` vs `BILINEAR_Q1` |
+| **`G1_Mono_NS`** | `R01a`, `R01b`, `R02`, `R03`, `R04`, `R05`, `R06`, `R07`, `R08`, `R09`, `R10` | `quick` / `full` | Laplacien (`CG`, `BICGSTAB2`, `DIRECT`), Poiseuille (`MONOLITHIC`, `AL`, `AAL`, `PERIODIC`, `EULER`, `GEAR`, `EXPONENTIAL`), `GMRES`/`ILU0`/`SSOR`, Brinkman `BOX`/`CYLINDER`, thermique Boussinesq (`fix_thermal_boussinesq_sign`), MPI `-np 4` |
+| **`G2_VOF_CVI`** | `R11a`, `R11b`, `R12a`, `R12b` | `quick` / `full` | `CIAM`, `WEYMOUTH_YUE`, `VOF_TVD` (`SUPERBEE`, `HRIC`, `MUSCL`, `VAN_LEER`), `SLIC`/`PLIC`/`ELVIRA`/`LVIRA`, `STANDARD_PROJECTION`, SVOF, `CVI_RK2`, `marker_curvature`, `prune_and_reseed`, MPI `-np 4` |
+| **`G3_VSM_Sediment_LES`** | `R13`, `R14`, `R15`, `R16`, `R17`, `R18` | `quick` / `full` | `SCALAR_ROTATION`, `VSM_CVI`/`BILINEAR`, `EULERIAN_TVD`/`UPWIND`, `SOS`/`LIE`, `SUBQUADRANT_2X2`, confinement VOF/`JET_INLET`/`DISK`, `PARABOLIC_ROUSE`, `RICHARDSON_ZAKI`, `KRONE_PARTHENIADES`, `STRANG_VERTICAL`/`COMBINED_CVI`, `BOUSSINESQ`/`FULL_DENSITY`/`KRIEGER_DOUGHERTY`, `WALE`/`VREMAN`/`SMAGORINSKY` (`VAN_DRIEST`), `buoyancy_damping`, `QUADRATIC_CD`, MPI `-np 4` |
+| **`G4_AllMach_Compressible`** | `R19_compressible_allmach_piston_bubble` | `quick` | `ALL_MACH`, `SSP_RK3_MOMENTUM`, `LINEAR`/`IDEAL_GAS`/`NASG`, `C-AAL`, `MONOLITHIC`, bulle CVI |
+
+* **Commandes d'utilisation usuelles :**
+
+```bash
+cd Guides_Tutos/Regression_Suite
+
+# Suite complète (< 30 min) sur C++17 et Fortran 2018
+./run_regression.sh
+
+# Suite rapide (cas marqués "quick", idéale après édition mineure)
+./run_regression.sh --quick
+
+# Recompiler C++17 et Fortran 2018 puis exécuter la suite complète
+./run_regression.sh --build --mode full
+
+# Filtrer par moteur, cas, timeout ou budget temps ; afficher le catalogue
+./run_regression.sh --engine cpp --cases R00,R13,R14,R18 --timeout 240 --max-minutes 30
+./run_regression.sh --list
+
+# Mettre à jour baseline_metrics.json après amélioration volontaire validée
+./run_regression.sh --mode full --update-baseline
+```
+
+* **Bilan observé (`mode=full`, `2026-12-21T00:30:02Z`) :** **23 / 23 groupes `PASS`** en **482.0 s (8.03 min)** sur le plafond de 30.00 min (incluant `JET_INLET` sous `VSM_CVI` dans `R14` et `COMBINED_CVI` dans `R15`–`R17` jusqu'à `2.89e-08` en MPI `np=4`), avec parité C++17 $\leftrightarrow$ Fortran 2018 et zéro dérive par rapport à `baseline_metrics.json`.
+
 ---
 
 ## 6.5 Protocole de Convergence de Maillage (MMS) et Vérification de Parité VTR
@@ -181,6 +224,6 @@ mpirun -np 2 valgrind --leak-check=full --track-origins=yes \
 
 **Checklist minimale avant validation d'une modification :**
 1. Compilation sans avertissement bloquant des deux cibles `covof2d_cpp` (C++17, `-Wall -Wextra -Wno-unused-parameter`) et `covof2d_fortran` (Fortran 2018).
-2. Passage intégral de `python3 Guides_Tutos/Run_FC-WY-CVI-Marker/verify_cvi_markers.py` (Paliers 1, 2 et 3).
-3. Exécution de `bash VALIDATION_TOTALE/Run_Valide-CASES/run_all_validations.sh` sans divergence ni régression sur les 12 cas rapides.
-4. Vérification de non-fuite mémoire sous `mpirun -np 4` en mode Debug (`-fsanitize=address` / `-fcheck=all`) sur au moins un cas avec `vof.use_markers = true`.
+2. Passage intégral de la suite rapide `./Guides_Tutos/Regression_Suite/run_regression.sh --quick` (ou `--build --mode full` avant commit majeur : **23/23 groupes PASS**).
+3. Passage de `python3 Guides_Tutos/Run_FC-WY-CVI-Marker/verify_cvi_markers.py` (Paliers 1, 2 et 3) lors de modifications du noyau VOF-CVI.
+4. Vérification de non-fuite mémoire sous `mpirun -np 4` en mode Debug (`-fsanitize=address` / `-fcheck=all`) sur au moins un cas avec `vof.use_markers = true` ou `vsm.enabled = true`.
