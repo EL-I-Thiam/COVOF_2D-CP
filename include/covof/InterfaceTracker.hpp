@@ -147,6 +147,12 @@ public:
     void update_biofilm_porous_fields(const Mesh2D& mesh, FlowFields& fields) const;
 
     /**
+     * @brief Avance la réaction/croissance du biofilm (Monod, cisaillement tau_w, FCT 1/8) (Palier B2)
+     * @return true si B / eps_f / inv_K ont été modifiés (nécessite réassemblage préconditionneur)
+     */
+    bool step_biofilm_growth(const Mesh2D& mesh, FlowFields& fields, double dt_bio) const;
+
+    /**
      * @brief Calcule la normale, la courbure kappa et la force capillaire CSF équilibrée
      */
     void compute_curvature_and_CSF(const Mesh2D& mesh, FlowFields& fields);

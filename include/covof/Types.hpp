@@ -459,7 +459,37 @@ struct BiofilmConfig {
     double ic_xc = 0.5, ic_yc = 0.0, ic_radius = 0.1;
     double ic_smooth_delta = 0.02;                  ///< Épaisseur de transition tanh (SMOOTH_BOX) [m]
     double ic_layer_thickness = 0.04;               ///< Épaisseur sur lit/galets (CONFORMAL_BED) [m]
+
+    // Extensions Palier B2 : cinétique réactive de Monod, croissance biologique & FCT 1/8
+    bool reaction_enabled = false;                  ///< Activer puits réactif Monod sur Phi
+    bool growth_enabled = false;                    ///< Activer évolution temporelle de B(x,t)
+    std::string kinetics_model = "MONOD";           ///< "MONOD" | "FIRST_ORDER"
+    double mu_max = 1.5e-4;                         ///< Taux de croissance maximal [1/s]
+    double yield_Y = 0.45;                          ///< Rendement substrat -> biomasse [-]
+    double Ks = 0.05;                               ///< Demi-saturation de Monod [unité Phi]
+    double kd = 1.0e-5;                             ///< Décroissance endogène [1/s]
+    double tau_in = 0.0;                            ///< Inhibition par cisaillement (<=0 => désactivée) [Pa]
+    double k_det = 0.0;                             ///< Coefficient de détachement surfacique [1/s]
+    double tau_ce_bio = 0.5;                        ///< Contrainte critique d'érosion du biofilm [Pa]
+    double k_att = 0.0;                             ///< Coefficient d'attachement depuis S [1/s]
+    bool couple_detachment_to_sediment = false;     ///< Réinjecter masse érodée dans fields.S
+    double time_accel = 1.0;                        ///< Facteur d'accélération temporelle multi-échelle [-]
+    int update_interval = 1;                        ///< Période en pas hydrodynamiques pour mise à jour B
+    int fct_max_passes = 256;                       ///< Passes max redistribution FCT 1/8 (B <= B_max)
 };
+
+/**
+ * @brief Coefficient linéaire implicite du puits réactif de Monod / premier ordre sur Phi [1/s]
+ */
+inline double monod_consumption_coeff(double phi_val, double b_val, const BiofilmConfig& cfg) {
+    if (!cfg.enabled || !cfg.reaction_enabled || b_val <= 1.0e-15) return 0.0;
+    const double mu_b = std::max(0.0, cfg.mu_max) * b_val / std::max(1.0e-12, cfg.yield_Y);
+    if (cfg.kinetics_model == "FIRST_ORDER") {
+        return mu_b / std::max(1.0e-12, cfg.Ks);
+    }
+    const double denom = cfg.Ks + std::max(0.0, phi_val);
+    return (denom > 1.0e-30) ? (mu_b / denom) : 0.0;
+}
 
 /**
  * @brief Perméabilité inverse locale K^{-1}(eps_f) selon Kozeny-Carman ou milieu poreux constant

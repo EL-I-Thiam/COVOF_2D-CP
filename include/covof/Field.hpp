@@ -100,6 +100,8 @@ public:
     std::vector<double> B;                  ///< Densité locale de biomasse attachée [kg/m^3]
     std::vector<double> eps_f;              ///< Porosité fluide locale [-]
     std::vector<double> inv_K;              ///< Perméabilité inverse locale K^{-1} [1/m^2]
+    double biofilm_substrate_rate = 0.0;    ///< Taux global instantané de consommation Monod [unité Phi * m^2 / s]
+    double biofilm_detached_mass = 0.0;     ///< Masse totale détachée lors du dernier pas biologique [kg/m]
 
     // Calcul et assignation numérique
     FlowFields() = default;

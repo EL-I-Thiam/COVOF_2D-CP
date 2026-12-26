@@ -133,7 +133,9 @@ public:
                                         const std::vector<int>& active_mask,
                                         double t_mid, double dt, double theta,
                                         std::vector<double>& phi,
-                                        const std::vector<double>* gamma_field = nullptr);
+                                        const std::vector<double>* gamma_field = nullptr,
+                                        const BiofilmConfig* bio_cfg = nullptr,
+                                        const std::vector<double>* B_field = nullptr);
     static void solve_eulerian_ade_coupled(const Mesh2D& mesh, const DomainBC& bc,
                                            const ScalarTransportConfig& s_cfg,
                                            const FlowFields& fields,
@@ -141,7 +143,9 @@ public:
                                            double t_mid, double dt,
                                            const std::string& scheme,
                                            std::vector<double>& phi,
-                                           const std::vector<double>* gamma_field = nullptr);
+                                           const std::vector<double>* gamma_field = nullptr,
+                                           const BiofilmConfig* bio_cfg = nullptr,
+                                           const std::vector<double>* B_field = nullptr);
     void step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
                       const ScalarTransportConfig& s_cfg, const DomainBC& bc,
                       bool enable_two_phase, const FlowFields& fields_n,
@@ -149,7 +153,8 @@ public:
                       std::vector<double>& phi,
                       const TurbulenceConfig* turb_cfg = nullptr,
                       CombinedP2GDiagnostics* combined_diag = nullptr,
-                      const BiofilmConfig* bio_cfg = nullptr);
+                      const BiofilmConfig* bio_cfg = nullptr,
+                      bool allow_bio_reaction = true);
 
     // --- Extensions Palier P3 : sédiments avec vitesse de chute w_s et flux au lit ---
     static double compute_settling_velocity(const SedimentConfig& sed_cfg, double s_val);

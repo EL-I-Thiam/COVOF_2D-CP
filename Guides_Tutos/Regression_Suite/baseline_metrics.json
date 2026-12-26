@@ -460,6 +460,24 @@
         "vof_biovolume": 0.060007451293,
         "vof_phi_in_bio": 0.99936134
       }
+    },
+    "R23_biofilm_monod_thiele_growth": {
+      "cpp": {
+        "thiele_l2_err": 0.0003705612162484451,
+        "thiele_phi_mean": 0.4817793773323038,
+        "bump_growth_ratio": 1.2804836771834793,
+        "bump_max_b_ratio": 1.0,
+        "bump_biovolume": 0.067812281404,
+        "bump_max_S": 0.007996609109244332
+      },
+      "fortran": {
+        "thiele_l2_err": 0.00037056108734270343,
+        "thiele_phi_mean": 0.48177937740625,
+        "bump_growth_ratio": 1.2804836771375503,
+        "bump_max_b_ratio": 1.0,
+        "bump_biovolume": 0.067812281404,
+        "bump_max_S": 0.00799660911
+      }
     }
   }
 }

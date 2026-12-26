@@ -802,6 +802,46 @@ def evaluate_single(case: Dict[str, Any], engine: str, timeout_s: int) -> Tuple[
                     metrics["vof_phi_in_bio"] = phi_bio
                     notes.append(f"vof_bio:phi={phi_bio:.3f}")
 
+        elif check_kind == "biofilm_monod_b2":
+            for sn, (scfg, out_dir, _, _, _) in sub_outputs.items():
+                tag = f"{cid}__{sn}"
+                _, yc, f1 = assemble_vtr_step(out_dir, tag, -1)
+                check_array_finite(f1)
+                row_b = read_last_csv_row(out_dir / "biofilm_diagnostics.csv")
+                assert row_b, f"{sn}: biofilm_diagnostics.csv manquant"
+                if sn == "thiele_vsm_mpi4":
+                    phi_T = 2.0
+                    phi_prof = np.mean(f1["Scalar_Phi"], axis=1)
+                    phi_ex = np.cosh(phi_T * yc / 0.5) / math.cosh(phi_T)
+                    l2_err = float(np.linalg.norm(phi_prof - phi_ex) / np.linalg.norm(phi_ex))
+                    phi_min = float(np.min(f1["Scalar_Phi"]))
+                    sub_rate = float(row_b["substrate_consumed_rate"])
+                    assert l2_err <= thr["max_thiele_l2"], f"thiele_vsm_mpi4 L2={l2_err:.3e}"
+                    assert phi_min >= -1e-14, f"thiele_vsm_mpi4 phi_min={phi_min:.3e} < 0"
+                    assert sub_rate > 0.0, f"substrate_consumed_rate={sub_rate}"
+                    metrics["thiele_l2_err"] = l2_err
+                    metrics["thiele_phi_mean"] = float(np.mean(phi_prof))
+                    notes.append(f"thiele:L2={l2_err:.2e}")
+                elif sn == "bump_monod_fct_mpi4":
+                    _, _, f0 = assemble_vtr_step(out_dir, tag, 0)
+                    mass0 = float(np.sum(f0["Biomass_B"]))
+                    mass1 = float(np.sum(f1["Biomass_B"]))
+                    growth_ratio = mass1 / max(mass0, 1e-30)
+                    max_b_ratio = float(row_b["max_biomass_ratio"])
+                    invk0 = float(np.max(f0["InvPermeability"]))
+                    invk1 = float(np.max(f1["InvPermeability"]))
+                    det_step = float(row_b["detached_mass_step"])
+                    max_S = float(np.max(f1["Scalar_S"]))
+                    assert growth_ratio >= thr["min_growth_ratio"], f"growth_ratio={growth_ratio:.4f}"
+                    assert max_b_ratio <= thr["max_b_ratio"], f"max_b_ratio={max_b_ratio:.8f}"
+                    assert invk1 > invk0, f"Kozeny-Carman invK non croissant: {invk0:.2f} -> {invk1:.2f}"
+                    assert det_step > 0.0 and max_S > 0.0, f"detachment manquant: det={det_step:.3e}, max_S={max_S:.3e}"
+                    metrics["bump_growth_ratio"] = growth_ratio
+                    metrics["bump_max_b_ratio"] = max_b_ratio
+                    metrics["bump_biovolume"] = float(row_b["biovolume"])
+                    metrics["bump_max_S"] = max_S
+                    notes.append(f"bump:x{growth_ratio:.2f},Bmax={max_b_ratio:.6f},Smax={max_S:.2e}")
+
     except AssertionError as exc:
         return False, total_time, metrics, str(exc)
 

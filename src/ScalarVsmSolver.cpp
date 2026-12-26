@@ -2214,7 +2214,9 @@ void ScalarVsmSolver::solve_diffusion_coupled(const Mesh2D& mesh, const DomainBC
                                               const std::vector<int>& active_mask,
                                               double t_mid, double dt, double theta,
                                               std::vector<double>& phi,
-                                              const std::vector<double>* gamma_field) {
+                                              const std::vector<double>* gamma_field,
+                                              const BiofilmConfig* bio_cfg,
+                                              const std::vector<double>* B_field) {
     MpiComm::sync_cell_scalar(mesh, phi);
     apply_scalar_bc_cfg(mesh, bc, phi);
     MpiComm::sync_cell_scalar(mesh, phi);
@@ -2239,6 +2241,8 @@ void ScalarVsmSolver::solve_diffusion_coupled(const Mesh2D& mesh, const DomainBC
     };
     const double imp = std::clamp(theta, 0.0, 1.0);
     const double exp_w = 1.0 - imp;
+    const bool bio_react = (bio_cfg && bio_cfg->enabled && bio_cfg->reaction_enabled &&
+                            B_field && B_field->size() == phi.size());
 
     auto cell_dof = [&](int i, int j) { return (j - 1) * nx + (i - 1); };
 
@@ -2268,6 +2272,9 @@ void ScalarVsmSolver::solve_diffusion_coupled(const Mesh2D& mesh, const DomainBC
             const double phi_c = phi[c_idx];
             sol[c_dof] = phi_c;
             double a_c = dvol / dt;
+            if (bio_react) {
+                a_c += dvol * monod_consumption_coeff(phi_c, (*B_field)[c_idx], *bio_cfg);
+            }
             double b_rhs = (dvol / dt) * phi_c + dvol * eval_volumetric_sources(s_cfg, xc, yc, t_mid);
             const double d_x_e = var_g ? (face_gamma(c_idx, mesh.cell_idx(i + 1, j)) * dy / dx) : d_x_const;
             const double d_x_w = var_g ? (face_gamma(c_idx, mesh.cell_idx(i - 1, j)) * dy / dx) : d_x_const;
@@ -2456,7 +2463,9 @@ void ScalarVsmSolver::solve_eulerian_ade_coupled(const Mesh2D& mesh, const Domai
                                                  double t_mid, double dt,
                                                  const std::string& scheme,
                                                  std::vector<double>& phi,
-                                                 const std::vector<double>* gamma_field) {
+                                                 const std::vector<double>* gamma_field,
+                                                 const BiofilmConfig* bio_cfg,
+                                                 const std::vector<double>* B_field) {
     const int nx = mesh.nx_local;
     const int ny = mesh.ny_local;
     const double dx = mesh.dx;
@@ -2584,7 +2593,7 @@ void ScalarVsmSolver::solve_eulerian_ade_coupled(const Mesh2D& mesh, const Domai
                 }
             }
         }
-        solve_diffusion_coupled(mesh, bc, s_cfg, active_mask, t_mid, dt, 0.5, phi, gamma_field);
+        solve_diffusion_coupled(mesh, bc, s_cfg, active_mask, t_mid, dt, 0.5, phi, gamma_field, bio_cfg, B_field);
         return;
     }
 
@@ -2594,6 +2603,8 @@ void ScalarVsmSolver::solve_eulerian_ade_coupled(const Mesh2D& mesh, const Domai
     const double gamma = std::max(0.0, s_cfg.diffusivity);
     const double d_x_const = gamma * dy / dx;
     const double d_y_const = gamma * dx / dy;
+    const bool bio_react = (bio_cfg && bio_cfg->enabled && bio_cfg->reaction_enabled &&
+                            B_field && B_field->size() == phi.size());
     const bool var_g = (gamma_field != nullptr && gamma_field->size() == phi.size());
     auto face_gamma = [&](int c1, int c2) -> double {
         if (!var_g) return gamma;
@@ -2623,6 +2634,9 @@ void ScalarVsmSolver::solve_eulerian_ade_coupled(const Mesh2D& mesh, const Domai
             sol[c_dof] = phi[c_idx];
             double a_c = dvol / dt;
             rhs[c_dof] = a_c * phi[c_idx] + dvol * eval_volumetric_sources(s_cfg, xc, yc, t_mid);
+            if (bio_react) {
+                a_c += dvol * monod_consumption_coeff(phi[c_idx], (*B_field)[c_idx], *bio_cfg);
+            }
 
             double f_e = fields.u[mesh.u_idx(i + 1, j)] * dy;
             double f_w = fields.u[mesh.u_idx(i, j)] * dy;
@@ -2810,9 +2824,11 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
                                    std::vector<double>& phi,
                                    const TurbulenceConfig* turb_cfg,
                                    CombinedP2GDiagnostics* combined_diag,
-                                   const BiofilmConfig* bio_cfg) {
+                                   const BiofilmConfig* bio_cfg,
+                                   bool allow_bio_reaction) {
     std::vector<int> active_mask;
     compute_active_mask(mesh, fields_np1, s_cfg, enable_two_phase, active_mask, bio_cfg);
+    const BiofilmConfig* react_bio_cfg = allow_bio_reaction ? bio_cfg : nullptr;
 
     std::vector<double> gamma_eff;
     const std::vector<double>* gamma_ptr = nullptr;
@@ -2826,7 +2842,7 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
 
     if (s_cfg.scheme == "EULERIAN_TVD" || s_cfg.scheme == "EULERIAN_UPWIND") {
         solve_eulerian_ade_coupled(mesh, bc, s_cfg, fields_np1, active_mask,
-                                   t_n + 0.5 * dt, dt, s_cfg.scheme, phi, gamma_ptr);
+                                   t_n + 0.5 * dt, dt, s_cfg.scheme, phi, gamma_ptr, react_bio_cfg, &fields_np1.B);
         return;
     }
 
@@ -3220,7 +3236,7 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
         return;
     }
     const double theta = (cfg_use.diffusion_time == "IMPLICIT_EULER") ? 1.0 : 0.5;
-    solve_diffusion_coupled(mesh, bc, s_cfg, active_mask, t_n + 0.5 * dt, dt, theta, phi, gamma_ptr);
+    solve_diffusion_coupled(mesh, bc, s_cfg, active_mask, t_n + 0.5 * dt, dt, theta, phi, gamma_ptr, react_bio_cfg, &fields_np1.B);
     apply_conservative_overlap_flip(mesh, particles, active_mask.data(), false, true, true,
                                     last_num_acc, last_den_acc, last_vol_p2g, phi_star, phi);
 }
@@ -3510,9 +3526,9 @@ void ScalarVsmSolver::step_sediment(const Mesh2D& mesh, const VsmConfig& vsm_cfg
         }
         MpiComm::sync_v(mesh, fn_eff.v);
         MpiComm::sync_v(mesh, fnp1_eff.v);
-        step_coupled(mesh, vsm_cfg, s_adv_vsm, bc_s, enable_two_phase, fn_eff, fnp1_eff, t_n, dt, S, nullptr, &comb_diag, bio_cfg);
+        step_coupled(mesh, vsm_cfg, s_adv_vsm, bc_s, enable_two_phase, fn_eff, fnp1_eff, t_n, dt, S, nullptr, &comb_diag, bio_cfg, false);
     } else {
-        step_coupled(mesh, vsm_cfg, s_adv_vsm, bc_s, enable_two_phase, fields_n, fields_np1, t_n, dt, S, nullptr, nullptr, bio_cfg);
+        step_coupled(mesh, vsm_cfg, s_adv_vsm, bc_s, enable_two_phase, fields_n, fields_np1, t_n, dt, S, nullptr, nullptr, bio_cfg, false);
     }
 
     // Sauvegarde du champ post-P2G S* pour incrément FLIP final

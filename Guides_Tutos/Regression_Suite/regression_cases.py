@@ -515,6 +515,157 @@ def _biofilm_smooth_vof_cfg() -> Dict[str, Any]:
     }
 
 
+def _biofilm_thiele_vsm_cfg() -> Dict[str, Any]:
+    """Benchmark analytique de diffusion-réaction de Thiele (VSM_CVI, FIRST_ORDER)."""
+    L_b = 0.5
+    gamma = 0.01
+    eps0 = 0.25
+    rho_bio = 1040.0
+    B_val = rho_bio * (1.0 - eps0)
+    Y = 0.45
+    Ks = 1.0
+    phi_T = 2.0
+    lam = (phi_T ** 2) * gamma / (L_b ** 2)
+    mu_max = lam * Y * Ks / B_val
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R23_BIOFILM_THIELE_VSM",
+        "mesh": {"nx": 16, "ny": 32, "lx": 0.5, "ly": L_b},
+        "physics": {"enable_two_phase": False, "enable_convection": False, "gx": 0.0, "gy": 0.0, "fluid1": {"rho": 1000.0, "mu": 1.0e-3}},
+        "biofilm": {
+            "enabled": True,
+            "perm_model": "CONSTANT_POROUS",
+            "K0_bio": 1.0e-4,
+            "rho_bio": rho_bio,
+            "eps_min": 0.10,
+            "diffusivity_model": "CONSTANT_RATIO",
+            "diffusivity_ratio": 1.0,
+            "allow_scalar_inside": True,
+            "write_diagnostics": True,
+            "ic_type": "BOX",
+            "ic_eps0": eps0,
+            "ic_x0": 0.0,
+            "ic_y0": 0.0,
+            "ic_x1": 0.5,
+            "ic_y1": L_b,
+            "reaction_enabled": True,
+            "growth_enabled": False,
+            "kinetics_model": "FIRST_ORDER",
+            "mu_max": mu_max,
+            "yield_Y": Y,
+            "Ks": Ks,
+        },
+        "scalar_transport": {
+            "enabled": True,
+            "scheme": "VSM_CVI",
+            "diffusivity": gamma,
+            "phase_confined": False,
+            "mask_obstacles": True,
+            "write_diagnostics": True,
+            "ic_type": "UNIFORM",
+            "ic_value": 1.0,
+        },
+        "vsm": {"enabled": True, "ppdpc": 4, "reseeding_mode": "SUBQUADRANT_2X2", "max_per_quadrant": 8, "write_particles_vtk": False},
+        "time": {"time_scheme": "EULER", "dt": 2.0, "t_final": 80.0, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "PERIODIC", "phi_type": "PERIODIC"},
+            "right": {"type": "PERIODIC", "phi_type": "PERIODIC"},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0, "phi_type": "NEUMANN"},
+            "top": {"type": "FREE_SLIP", "u": 0.0, "v": 0.0, "phi_type": "DIRICHLET", "phi": 1.0},
+        },
+        "solver": {"type": "MONOLITHIC", "preconditioner": "BLOCK_TRIANGULAR", "linear_solver": "FGMRES", "tol": 1e-10, "max_iter": 100, "gmres_restart": 30},
+        "output": {"vtk_interval": 40, "log_interval": 20, "write_csv_history": False},
+    }
+
+
+def _biofilm_bump_growth_cfg() -> Dict[str, Any]:
+    """Croissance Monod sur fond rugueux (BOX), FCT 1/8, Kozeny-Carman dynamique et détachement -> Scalar_S."""
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R23_BIOFILM_BUMP_GROWTH",
+        "mesh": {"nx": 24, "ny": 16, "lx": 1.0, "ly": 0.4},
+        "physics": {
+            "enable_two_phase": False,
+            "enable_convection": True,
+            "convective_scheme": "TVD_SUPERBEE",
+            "gx": 0.0,
+            "gy": 0.0,
+            "fluid1": {"rho": 1000.0, "mu": 1.0e-3},
+        },
+        "obstacles": [
+            {"type": "BOX", "x0": 0.35, "y0": 0.0, "x1": 0.55, "y1": 0.08, "permeability": 1.0e-14}
+        ],
+        "biofilm": {
+            "enabled": True,
+            "perm_model": "KOZENY_CARMAN",
+            "K0_bio": 36.0e-4,
+            "rho_bio": 1040.0,
+            "eps_min": 0.10,
+            "les_damping_mode": "POROSITY_POWER",
+            "les_damping_exp": 2.0,
+            "diffusivity_model": "MILLINGTON_QUIRK",
+            "allow_scalar_inside": True,
+            "write_diagnostics": True,
+            "ic_type": "CONFORMAL_BED",
+            "ic_eps0": 0.18,
+            "ic_layer_thickness": 0.06,
+            "reaction_enabled": True,
+            "growth_enabled": True,
+            "kinetics_model": "MONOD",
+            "mu_max": 0.02,
+            "yield_Y": 500.0,
+            "Ks": 0.2,
+            "kd": 0.0,
+            "tau_in": 0.5,
+            "k_det": 0.005,
+            "tau_ce_bio": 0.01,
+            "couple_detachment_to_sediment": True,
+            "time_accel": 50.0,
+            "update_interval": 2,
+            "fct_max_passes": 256,
+        },
+        "scalar_transport": {
+            "enabled": True,
+            "scheme": "EULERIAN_TVD",
+            "diffusivity": 1.0e-4,
+            "phase_confined": False,
+            "mask_obstacles": True,
+            "drop_outflow_particles": True,
+            "write_diagnostics": True,
+            "ic_type": "UNIFORM",
+            "ic_value": 1.0,
+        },
+        "sediment": {
+            "enabled": True,
+            "scheme": "EULERIAN_TVD",
+            "buoyancy_mode": "NONE",
+            "w_s0": 0.0,
+            "diffusivity": 1.0e-5,
+            "bed_flux_enabled": False,
+            "ic_type": "ZERO",
+            "write_diagnostics": True,
+        },
+        "turbulence": {"enabled": True, "model": "WALE", "C_w": 0.325},
+        "initial_condition": {"type": "UNIFORM", "u": 0.2, "v": 0.0},
+        "time": {"time_scheme": "EULER", "dt": 0.01, "t_final": 0.30, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "DIRICHLET", "u": 0.2, "v": 0.0, "phi_type": "DIRICHLET", "phi": 1.0, "S_type": "DIRICHLET", "S": 0.0},
+            "right": {"type": "NEUMANN", "u": 0.0, "v": 0.0, "phi_type": "NEUMANN", "S_type": "NEUMANN"},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0, "phi_type": "NEUMANN", "S_type": "NEUMANN"},
+            "top": {"type": "FREE_SLIP", "u": 0.0, "v": 0.0, "phi_type": "NEUMANN", "S_type": "NEUMANN"},
+        },
+        "solver": {
+            "type": "MONOLITHIC",
+            "preconditioner": "BLOCK_TRIANGULAR",
+            "linear_solver": "FGMRES",
+            "tol": 1e-9,
+            "max_iter": 150,
+            "gmres_restart": 30,
+        },
+        "output": {"vtk_interval": 30, "log_interval": 15, "write_csv_history": False},
+    }
+
+
 def build_regression_cases() -> List[Dict[str, Any]]:
     """Construit le catalogue complet des cas de régression."""
     cases: List[Dict[str, Any]] = [
@@ -966,6 +1117,24 @@ def build_regression_cases() -> List[Dict[str, Any]]:
             "check": "biofilm_dbs_b1",
             "thresholds": {"max_pdb_l2": 0.015, "max_air_leak": 1.0e-10, "min_phi_bio": 1.0e-4},
             "parity_metric": "pdb_kc_u_mean",
+        },
+        {
+            "id": "R23_biofilm_monod_thiele_growth",
+            "group": "G3_VSM_Sediment_LES",
+            "title": "Biofilm réactif Palier B2 (Thiele/Monod VSM_CVI + croissance CONFORMAL_BED/FCT 1/8/KC dynamique/détachement, MPI np=4)",
+            "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B2.md",
+            "methods": ["BIOFILM_MONOD", "THIELE_MODULUS", "FCT_MOORE_1_8", "KOZENY_CARMAN_DYN", "BIOFILM_DETACH_S", "VSM_CVI", "MPI_NP4"],
+            "tier": "quick",
+            "kind": "multi_sim",
+            "subruns": [
+                ("thiele_vsm_mpi4", _biofilm_thiele_vsm_cfg(), 4),
+                ("bump_monod_fct_mpi4", _biofilm_bump_growth_cfg(), 4),
+            ],
+            "engines": ["cpp", "fortran"],
+            "np": 4,
+            "check": "biofilm_monod_b2",
+            "thresholds": {"max_thiele_l2": 0.005, "max_b_ratio": 1.0 + 1e-11, "min_growth_ratio": 1.05},
+            "parity_metric": "bump_biovolume",
         },
 
         # --- GROUPE 4 : Compressible All-Mach (spécifications Run_CASES/validation_cas_8 & 9) ---

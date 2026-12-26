@@ -1,54 +1,57 @@
 {
-  "timestamp": "2026-12-26T18:22:45Z",
+  "timestamp": "2026-12-26T19:22:12Z",
   "mode": "full",
   "engines": [
     "cpp",
     "fortran"
   ],
-  "total_wall_seconds": 15.529073625002638,
+  "total_wall_seconds": 0.9358842079964234,
   "results": [
     {
-      "id": "R22_biofilm_dbs_kozeny_carman",
+      "id": "R23_biofilm_monod_thiele_growth",
       "group": "G3_VSM_Sediment_LES",
-      "title": "Biofilm poreux Darcy-Brinkman-Stokes Palier B1 (Kozeny-Carman analytique + SMOOTH_BOX VOF/WALE/VSM_CVI, MPI np=4)",
-      "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B1.md",
+      "title": "Biofilm r\u00e9actif Palier B2 (Thiele/Monod VSM_CVI + croissance CONFORMAL_BED/FCT 1/8/KC dynamique/d\u00e9tachement, MPI np=4)",
+      "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B2.md",
       "methods": [
-        "BIOFILM_DBS",
-        "KOZENY_CARMAN",
-        "SMOOTH_BOX",
-        "MILLINGTON_QUIRK",
-        "POROSITY_POWER",
-        "VOF_CVI",
+        "BIOFILM_MONOD",
+        "THIELE_MODULUS",
+        "FCT_MOORE_1_8",
+        "KOZENY_CARMAN_DYN",
+        "BIOFILM_DETACH_S",
         "VSM_CVI",
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 15.524962582989247,
+      "elapsed_s": 0.9354623749968596,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 7.219954624990351,
+          "elapsed_s": 0.5031605000112904,
           "metrics": {
-            "pdb_kc_l2_err": 0.0032595978273892746,
-            "pdb_kc_u_mean": 0.16069547669971151,
-            "vof_biovolume": 0.060007451293,
-            "vof_phi_in_bio": 0.9993613417098243
+            "thiele_l2_err": 0.0003705612162484451,
+            "thiele_phi_mean": 0.4817793773323038,
+            "bump_growth_ratio": 1.2804836771834793,
+            "bump_max_b_ratio": 1.0,
+            "bump_biovolume": 0.067812281404,
+            "bump_max_S": 0.007996609109244332
           },
-          "note": "pdb:L2=3.26e-03 ; vof_bio:phi=0.999"
+          "note": "thiele:L2=3.71e-04 ; bump:x1.28,Bmax=1.000000,Smax=8.00e-03"
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 8.215645666990895,
+          "elapsed_s": 0.4109805409971159,
           "metrics": {
-            "pdb_kc_l2_err": 0.0032595981367256233,
-            "pdb_kc_u_mean": 0.1606954767530625,
-            "vof_biovolume": 0.060007451293,
-            "vof_phi_in_bio": 0.99936134
+            "thiele_l2_err": 0.00037056108734270343,
+            "thiele_phi_mean": 0.48177937740625,
+            "bump_growth_ratio": 1.2804836771375503,
+            "bump_max_b_ratio": 1.0,
+            "bump_biovolume": 0.067812281404,
+            "bump_max_S": 0.00799660911
           },
-          "note": "pdb:L2=3.26e-03 ; vof_bio:phi=0.999"
+          "note": "thiele:L2=3.71e-04 ; bump:x1.28,Bmax=1.000000,Smax=8.00e-03"
         }
       },
-      "parity_note": "Parit\u00e9 pdb_kc_u_mean: diff=5.34e-11",
+      "parity_note": "Parit\u00e9 bump_biovolume: diff=0.00e+00",
       "baseline_alerts": []
     }
   ]

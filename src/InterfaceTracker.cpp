@@ -741,6 +741,30 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
     }
 }
 
+namespace {
+inline void compute_cell_vel_grad(const Mesh2D& mesh, const FlowFields& fields,
+                                  int i, int j, double dx, double dy,
+                                  double& g11, double& g22, double& g12, double& g21,
+                                  double& s_ij_sq, double& s_mag) {
+    g11 = (fields.u[mesh.u_idx(i + 1, j)] - fields.u[mesh.u_idx(i, j)]) / dx;
+    g22 = (fields.v[mesh.v_idx(i, j + 1)] - fields.v[mesh.v_idx(i, j)]) / dy;
+    double g12_sum = 0.0, g21_sum = 0.0;
+    for (int dj = 0; dj <= 1; ++dj) {
+        for (int di = 0; di <= 1; ++di) {
+            const int in = i + di;
+            const int jn = j + dj;
+            g12_sum += (fields.u[mesh.u_idx(in, jn)] - fields.u[mesh.u_idx(in, jn - 1)]) / dy;
+            g21_sum += (fields.v[mesh.v_idx(in, jn)] - fields.v[mesh.v_idx(in - 1, jn)]) / dx;
+        }
+    }
+    g12 = 0.25 * g12_sum;
+    g21 = 0.25 * g21_sum;
+    const double s12 = 0.5 * (g12 + g21);
+    s_ij_sq = g11 * g11 + g22 * g22 + 2.0 * s12 * s12;
+    s_mag = std::sqrt(2.0 * s_ij_sq);
+}
+} // namespace
+
 void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowFields& fields) {
     if (!turbulence.enabled) return;
 
@@ -793,26 +817,8 @@ void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowField
             const double rho_c = std::max(1.0e-12, fields.rho[idx]);
 
             // Tenseur gradient des vitesses sur grille décalée MAC
-            const double g11 = (fields.u[mesh.u_idx(i + 1, j)] - fields.u[mesh.u_idx(i, j)]) / dx;
-            const double g22 = (fields.v[mesh.v_idx(i, j + 1)] - fields.v[mesh.v_idx(i, j)]) / dy;
-
-            double g12_sum = 0.0, g21_sum = 0.0;
-            for (int dj = 0; dj <= 1; ++dj) {
-                for (int di = 0; di <= 1; ++di) {
-                    const int in = i + di;
-                    const int jn = j + dj;
-                    g12_sum += (fields.u[mesh.u_idx(in, jn)] - fields.u[mesh.u_idx(in, jn - 1)]) / dy;
-                    g21_sum += (fields.v[mesh.v_idx(in, jn)] - fields.v[mesh.v_idx(in - 1, jn)]) / dx;
-                }
-            }
-            const double g12 = 0.25 * g12_sum;
-            const double g21 = 0.25 * g21_sum;
-
-            const double s11 = g11;
-            const double s22 = g22;
-            const double s12 = 0.5 * (g12 + g21);
-            const double s_ij_sq = s11 * s11 + s22 * s22 + 2.0 * s12 * s12;
-            const double s_mag = std::sqrt(2.0 * s_ij_sq);
+            double g11 = 0.0, g22 = 0.0, g12 = 0.0, g21 = 0.0, s_ij_sq = 0.0, s_mag = 0.0;
+            compute_cell_vel_grad(mesh, fields, i, j, dx, dy, g11, g22, g12, g21, s_ij_sq, s_mag);
 
             double nu_t = 0.0;
             if (turbulence.model == "PARABOLIC_ROUSE") {
@@ -993,6 +999,230 @@ void InterfaceTracker::update_biofilm_porous_fields(const Mesh2D& mesh, FlowFiel
     sync_with_neumann(fields.B);
     sync_with_neumann(fields.eps_f);
     sync_with_neumann(fields.inv_K);
+}
+
+bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& fields, double dt_bio) const {
+    if (!biofilm.enabled || fields.B.empty()) return false;
+    if (!biofilm.reaction_enabled && !biofilm.growth_enabled) return false;
+
+    const int nx = mesh.nx_local;
+    const int ny = mesh.ny_local;
+    const double dx = mesh.dx;
+    const double dy = mesh.dy;
+    const double dvol = dx * dy;
+
+    if (biofilm.reaction_enabled && !fields.phi.empty()) {
+        double loc_sub_rate = 0.0;
+        for (int j = 1; j <= ny; ++j) {
+            for (int i = 1; i <= nx; ++i) {
+                const int idx = mesh.cell_idx(i, j);
+                if (!fields.solid_mask.empty() && fields.solid_mask[idx] != 0) continue;
+                if (enable_two_phase && fields.C[idx] < 0.5) continue;
+                const double phi_pos = std::max(0.0, fields.phi[idx]);
+                const double lam = monod_consumption_coeff(phi_pos, fields.B[idx], biofilm);
+                loc_sub_rate += lam * phi_pos * dvol;
+            }
+        }
+        fields.biofilm_substrate_rate = MpiComm::global_sum(mesh, loc_sub_rate);
+    } else {
+        fields.biofilm_substrate_rate = 0.0;
+    }
+
+    if (!biofilm.growth_enabled || dt_bio <= 0.0) {
+        fields.biofilm_detached_mass = 0.0;
+        return false;
+    }
+
+    MpiComm::sync_u(mesh, fields.u);
+    MpiComm::sync_v(mesh, fields.v);
+    MpiComm::apply_boundary_conditions(mesh, bc, fields, false);
+    MpiComm::sync_cell_scalar(mesh, fields.B);
+    if (!fields.phi.empty()) MpiComm::sync_cell_scalar(mesh, fields.phi);
+    if (!fields.S.empty()) MpiComm::sync_cell_scalar(mesh, fields.S);
+
+    const double b_max = std::max(1.0e-12, biofilm.rho_bio * std::max(0.0, 1.0 - biofilm.eps_min));
+    const double b_surf_thresh = 0.05 * b_max;
+    const bool use_log_bottom = (turbulence.enabled && turbulence.wall_stress_model == "LOG_LAW" && turbulence.roughness_ks > 0.0);
+    const double c_log = use_log_bottom ? nikuradse_log_coeff(dy, turbulence.roughness_ks) : 0.0;
+
+    auto is_fluid_cell = [&](int ii, int jj) -> bool {
+        if (ii < 0 || ii > nx + 1 || jj < 0 || jj > ny + 1) return false;
+        if (ii == 0 && mesh.is_boundary_left) return false;
+        if (ii == nx + 1 && mesh.is_boundary_right) return false;
+        if (jj == 0 && mesh.is_boundary_bottom) return false;
+        if (jj == ny + 1 && mesh.is_boundary_top) return false;
+        const int nidx = mesh.cell_idx(ii, jj);
+        if (!fields.solid_mask.empty() && fields.solid_mask[nidx] != 0) return false;
+        if (enable_two_phase && fields.C[nidx] < 0.5) return false;
+        return true;
+    };
+
+    std::vector<double> B_work = fields.B;
+    double loc_det_mass = 0.0;
+
+    for (int j = 1; j <= ny; ++j) {
+        for (int i = 1; i <= nx; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            if (!fields.solid_mask.empty() && fields.solid_mask[idx] != 0) {
+                B_work[idx] = 0.0;
+                continue;
+            }
+            if (enable_two_phase && fields.C[idx] < 0.5) {
+                B_work[idx] = 0.0;
+                continue;
+            }
+
+            const double b_old = std::max(0.0, fields.B[idx]);
+            const bool has_att = (biofilm.k_att > 0.0 && !fields.S.empty() && fields.S[idx] > 1.0e-15);
+            if (b_old <= 1.0e-15 && !has_att) continue;
+
+            double g11 = 0.0, g22 = 0.0, g12 = 0.0, g21 = 0.0, s_ij_sq = 0.0, s_mag = 0.0;
+            compute_cell_vel_grad(mesh, fields, i, j, dx, dy, g11, g22, g12, g21, s_ij_sq, s_mag);
+            const double mu_tot = std::max(1.0e-12, fields.mu[idx]);
+            double tau_w = mu_tot * s_mag;
+            if (use_log_bottom && j == 1 && mesh.is_boundary_bottom && bc.bottom.type == BCType::DIRICHLET) {
+                const double uc = 0.5 * (fields.u[mesh.u_idx(i, 1)] + fields.u[mesh.u_idx(i + 1, 1)]);
+                const double du = std::abs(uc - bc.bottom.u_val);
+                tau_w = std::max(tau_w, fields.rho[idx] * c_log * du * du);
+            }
+
+            double g_monod = std::max(0.0, biofilm.mu_max);
+            if (!fields.phi.empty() && biofilm.reaction_enabled) {
+                const double phi_pos = std::max(0.0, fields.phi[idx]);
+                const double denom = biofilm.Ks + phi_pos;
+                g_monod = (denom > 1.0e-30) ? (g_monod * phi_pos / denom) : 0.0;
+            }
+            const double shear_inh = (biofilm.tau_in > 0.0) ? (1.0 / (1.0 + tau_w / biofilm.tau_in)) : 1.0;
+            const double g_net = (g_monod - std::max(0.0, biofilm.kd)) * shear_inh;
+
+            double r_det = 0.0;
+            if (biofilm.k_det > 0.0 && biofilm.tau_ce_bio > 0.0 && tau_w > biofilm.tau_ce_bio && b_old > 1.0e-15) {
+                bool is_surface = false;
+                for (int dj = -1; dj <= 1 && !is_surface; ++dj) {
+                    for (int di = -1; di <= 1; ++di) {
+                        if (di == 0 && dj == 0) continue;
+                        if (is_fluid_cell(i + di, j + dj) && fields.B[mesh.cell_idx(i + di, j + dj)] < b_surf_thresh) {
+                            is_surface = true;
+                            break;
+                        }
+                    }
+                }
+                if (is_surface) {
+                    r_det = biofilm.k_det * (tau_w / biofilm.tau_ce_bio - 1.0);
+                }
+            }
+
+            const double exponent = std::clamp((g_net - r_det) * dt_bio, -50.0, 50.0);
+            double b_new = b_old * std::exp(exponent);
+            if (has_att) {
+                bool has_anchor = (j == 1 && mesh.is_boundary_bottom);
+                for (int dj = -1; dj <= 1 && !has_anchor; ++dj) {
+                    for (int di = -1; di <= 1; ++di) {
+                        const int ni = i + di, nj = j + dj;
+                        if (ni < 0 || ni > nx + 1 || nj < 0 || nj > ny + 1) continue;
+                        const int nidx = mesh.cell_idx(ni, nj);
+                        if ((!fields.solid_mask.empty() && fields.solid_mask[nidx] != 0) || fields.B[nidx] > 1.0e-9) {
+                            has_anchor = true;
+                            break;
+                        }
+                    }
+                }
+                if (has_anchor) {
+                    b_new += dt_bio * biofilm.k_att * std::max(0.0, fields.S[idx]);
+                }
+            }
+            B_work[idx] = std::max(0.0, b_new);
+
+            if (r_det > 0.0) {
+                const double dm = b_old * (1.0 - std::exp(-std::min(50.0, r_det * dt_bio)));
+                loc_det_mass += dm * dvol;
+                if (biofilm.couple_detachment_to_sediment && sediment.enabled && !fields.S.empty()) {
+                    fields.S[idx] = std::max(0.0, fields.S[idx] + dm / std::max(1.0, biofilm.rho_bio));
+                }
+            }
+        }
+    }
+
+    // Redistribution conservative FCT / Jacobi 1/8 pour garantir B <= B_max
+    std::vector<double> delta_recv(B_work.size(), 0.0);
+    const int n_passes = std::max(1, biofilm.fct_max_passes);
+    for (int pass = 0; pass < n_passes; ++pass) {
+        double loc_excess = 0.0;
+        for (int j = 1; j <= ny; ++j) {
+            for (int i = 1; i <= nx; ++i) {
+                loc_excess = std::max(loc_excess, B_work[mesh.cell_idx(i, j)] - b_max);
+            }
+        }
+        const double glob_excess = MpiComm::global_max(mesh, loc_excess);
+        if (glob_excess <= 1.0e-13 * b_max) break;
+
+        MpiComm::sync_cell_scalar(mesh, B_work);
+        std::fill(delta_recv.begin(), delta_recv.end(), 0.0);
+
+        for (int j = 1; j <= ny; ++j) {
+            for (int i = 1; i <= nx; ++i) {
+                const int idx = mesh.cell_idx(i, j);
+                const double ex = B_work[idx] - b_max;
+                if (ex <= 1.0e-15 * b_max) continue;
+
+                int n_elig = 0;
+                double cap_sum = 0.0;
+                for (int dj = -1; dj <= 1; ++dj) {
+                    for (int di = -1; di <= 1; ++di) {
+                        if (di == 0 && dj == 0) continue;
+                        const int ni = i + di, nj = j + dj;
+                        if (!is_fluid_cell(ni, nj)) continue;
+                        n_elig++;
+                        const double cap = std::max(0.0, b_max - B_work[mesh.cell_idx(ni, nj)]);
+                        cap_sum += cap;
+                    }
+                }
+                if (cap_sum > 1.0e-30) {
+                    const double move = std::min(ex, cap_sum);
+                    delta_recv[idx] -= move;
+                    for (int dj = -1; dj <= 1; ++dj) {
+                        for (int di = -1; di <= 1; ++di) {
+                            if (di == 0 && dj == 0) continue;
+                            const int ni = i + di, nj = j + dj;
+                            if (!is_fluid_cell(ni, nj)) continue;
+                            const int nidx = mesh.cell_idx(ni, nj);
+                            const double cap = std::max(0.0, b_max - B_work[nidx]);
+                            if (cap > 0.0) {
+                                delta_recv[nidx] += move * (cap / cap_sum);
+                            }
+                        }
+                    }
+                } else if (n_elig > 0) {
+                    const double move = ex * (static_cast<double>(n_elig) / static_cast<double>(n_elig + 1));
+                    delta_recv[idx] -= move;
+                    const double share = move / static_cast<double>(n_elig);
+                    for (int dj = -1; dj <= 1; ++dj) {
+                        for (int di = -1; di <= 1; ++di) {
+                            if (di == 0 && dj == 0) continue;
+                            const int ni = i + di, nj = j + dj;
+                            if (!is_fluid_cell(ni, nj)) continue;
+                            delta_recv[mesh.cell_idx(ni, nj)] += share;
+                        }
+                    }
+                }
+            }
+        }
+        MpiComm::accumulate_cell_halo(mesh, delta_recv);
+        for (int j = 1; j <= ny; ++j) {
+            for (int i = 1; i <= nx; ++i) {
+                const int idx = mesh.cell_idx(i, j);
+                B_work[idx] = std::max(0.0, B_work[idx] + delta_recv[idx]);
+            }
+        }
+    }
+
+    fields.B.swap(B_work);
+    update_biofilm_porous_fields(mesh, fields);
+    fields.biofilm_detached_mass = MpiComm::global_sum(mesh, loc_det_mass);
+    if (biofilm.couple_detachment_to_sediment && sediment.enabled && !fields.S.empty()) {
+        MpiComm::sync_cell_scalar(mesh, fields.S);
+    }
+    return true;
 }
 
 void InterfaceTracker::compute_curvature_and_CSF(const Mesh2D& mesh, FlowFields& fields) {

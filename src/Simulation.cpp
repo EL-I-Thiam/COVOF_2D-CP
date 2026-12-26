@@ -803,6 +803,8 @@ void Simulation::run() {
     // Déclaration de variable typée
     std::vector<double> u_prev = fields.u;
     FlowFields fields_stage_n;
+    int bio_accum_steps = 0;
+    double bio_accum_dt = 0.0;
     if (config.scalar_transport.enabled) {
         fields_stage_n.u.resize(fields.u.size(), 0.0);
         fields_stage_n.v.resize(fields.v.size(), 0.0);
@@ -964,6 +966,26 @@ void Simulation::run() {
             if (!config.compressible &&
                 (config.sediment.buoyancy_mode == "FULL_DENSITY" || config.sediment.viscosity_model == "KRIEGER_DOUGHERTY")) {
                 tracker.update_physical_properties(mesh, fields);
+            }
+        }
+
+        // 7.10 Biofilm actif Palier B2 (consommation Monod, croissance/érosion, FCT 1/8 & préconditionneur)
+        if (config.biofilm.enabled && (config.biofilm.reaction_enabled || config.biofilm.growth_enabled)) {
+            bio_accum_steps += 1;
+            bio_accum_dt += dt;
+            if (!config.biofilm.growth_enabled || bio_accum_steps >= config.biofilm.update_interval) {
+                const double dt_bio = bio_accum_dt * std::max(0.0, config.biofilm.time_accel);
+                const bool bio_changed = tracker.step_biofilm_growth(mesh, fields, dt_bio);
+                if (bio_changed) {
+                    if (config.turbulence.enabled) {
+                        tracker.update_turbulence_viscosity(mesh, fields);
+                        tracker.update_physical_properties(mesh, fields, !config.compressible && !config.enable_two_phase);
+                    }
+                    ns_solver.assemble_preconditioner_blocks(fields, dt);
+                    precond->update(fields, dt);
+                }
+                bio_accum_steps = 0;
+                bio_accum_dt = 0.0;
             }
         }
 
@@ -3132,14 +3154,16 @@ void Simulation::write_sediment_diagnostics(int step, double t, bool init_header
 void Simulation::write_biofilm_diagnostics(int step, double t, bool init_header) {
     if (!config.biofilm.enabled || fields.B.empty() || fields.eps_f.empty()) return;
     const double dvol = mesh.dx * mesh.dy;
+    const double b_max_ref = std::max(1.0e-12, config.biofilm.rho_bio * std::max(0.0, 1.0 - config.biofilm.eps_min));
     double loc_biovol = 0.0, loc_mass_bio = 0.0;
     double loc_eps_sum = 0.0, loc_inv_k_max = 0.0;
-    double loc_u_darcy_sum = 0.0, loc_bio_count = 0.0;
+    double loc_u_darcy_sum = 0.0, loc_bio_count = 0.0, loc_b_max = 0.0;
 
     for (int j = 1; j <= mesh.ny_local; ++j) {
         for (int i = 1; i <= mesh.nx_local; ++i) {
             const int idx = mesh.cell_idx(i, j);
             const double b_v = fields.B[idx];
+            loc_b_max = std::max(loc_b_max, b_v);
             if (b_v > 1.0e-9) {
                 const double e_v = fields.eps_f[idx];
                 const double ik = (!fields.inv_K.empty()) ? fields.inv_K[idx] : 0.0;
@@ -3161,21 +3185,26 @@ void Simulation::write_biofilm_diagnostics(int step, double t, bool init_header)
     const double g_inv_k_max = MpiComm::global_max(mesh, loc_inv_k_max);
     const double g_ud_sum    = MpiComm::global_sum(mesh, loc_u_darcy_sum);
     const double g_cnt       = MpiComm::global_sum(mesh, loc_bio_count);
+    const double g_b_max     = MpiComm::global_max(mesh, loc_b_max);
 
     const double eps_mean     = (g_cnt > 0.5) ? (g_eps_sum / g_cnt) : 1.0;
     const double k_eff_min    = (g_inv_k_max > 1.0e-12) ? (1.0 / g_inv_k_max) : 0.0;
     const double u_darcy_mean = (g_cnt > 0.5) ? (g_ud_sum / g_cnt) : 0.0;
+    const double max_b_ratio  = g_b_max / b_max_ref;
 
     if (mesh.rank == 0) {
         std::string fn = config.output.output_dir + "/biofilm_diagnostics.csv";
         std::ofstream ofs(fn, init_header ? std::ios::trunc : std::ios::app);
         if (ofs.is_open()) {
             if (init_header) {
-                ofs << "step,t,biovolume,mass_bio,eps_mean_bio,k_eff_min,u_darcy_mean\n";
+                ofs << "step,t,biovolume,mass_bio,eps_mean_bio,k_eff_min,u_darcy_mean,"
+                    << "max_biomass_ratio,substrate_consumed_rate,detached_mass_step\n";
             }
             ofs << std::scientific << std::setprecision(10)
                 << step << "," << t << "," << g_biovol << "," << g_mb << ","
-                << eps_mean << "," << k_eff_min << "," << u_darcy_mean << "\n";
+                << eps_mean << "," << k_eff_min << "," << u_darcy_mean << ","
+                << max_b_ratio << "," << fields.biofilm_substrate_rate << ","
+                << fields.biofilm_detached_mass << "\n";
         }
     }
 }

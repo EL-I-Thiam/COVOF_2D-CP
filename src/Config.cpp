@@ -848,6 +848,21 @@ bool Config::load_from_json(const std::string& filepath) {
         biofilm.ic_radius           = get_double(bio_block, "ic_radius", biofilm.ic_radius);
         biofilm.ic_smooth_delta     = get_double(bio_block, "ic_smooth_delta", biofilm.ic_smooth_delta);
         biofilm.ic_layer_thickness  = get_double(bio_block, "ic_layer_thickness", biofilm.ic_layer_thickness);
+        biofilm.reaction_enabled    = get_bool(bio_block, "reaction_enabled", biofilm.reaction_enabled);
+        biofilm.growth_enabled      = get_bool(bio_block, "growth_enabled", biofilm.growth_enabled);
+        biofilm.kinetics_model      = get_string(bio_block, "kinetics_model", biofilm.kinetics_model);
+        biofilm.mu_max              = get_double(bio_block, "mu_max", biofilm.mu_max);
+        biofilm.yield_Y             = get_double(bio_block, "yield_Y", biofilm.yield_Y);
+        biofilm.Ks                  = get_double(bio_block, "Ks", biofilm.Ks);
+        biofilm.kd                  = get_double(bio_block, "kd", biofilm.kd);
+        biofilm.tau_in              = get_double(bio_block, "tau_in", biofilm.tau_in);
+        biofilm.k_det               = get_double(bio_block, "k_det", biofilm.k_det);
+        biofilm.tau_ce_bio          = get_double(bio_block, "tau_ce_bio", biofilm.tau_ce_bio);
+        biofilm.k_att               = get_double(bio_block, "k_att", biofilm.k_att);
+        biofilm.couple_detachment_to_sediment = get_bool(bio_block, "couple_detachment_to_sediment", biofilm.couple_detachment_to_sediment);
+        biofilm.time_accel          = get_double(bio_block, "time_accel", biofilm.time_accel);
+        biofilm.update_interval     = std::max(1, get_int(bio_block, "update_interval", biofilm.update_interval));
+        biofilm.fct_max_passes      = std::max(1, get_int(bio_block, "fct_max_passes", biofilm.fct_max_passes));
     }
 
     // Retour de fonction
@@ -990,11 +1005,13 @@ void Config::print() const {
                   << ", bed_tau=" << turbulence.wall_stress_model << "\n";
     }
     if (biofilm.enabled) {
-        std::cout << " Biofilm DBS B1 : model=" << biofilm.perm_model
+        std::cout << " Biofilm DBS B1/B2 : model=" << biofilm.perm_model
                   << ", K0=" << biofilm.K0_bio << " m^2"
                   << ", rho_bio=" << biofilm.rho_bio << " kg/m^3"
                   << ", eps_min=" << biofilm.eps_min
-                  << ", ic=" << biofilm.ic_type << " (eps0=" << biofilm.ic_eps0 << ")\n";
+                  << ", ic=" << biofilm.ic_type << " (eps0=" << biofilm.ic_eps0 << ")"
+                  << ", react=" << (biofilm.reaction_enabled ? "Oui" : "Non")
+                  << ", growth=" << (biofilm.growth_enabled ? "Oui" : "Non") << "\n";
     }
     std::cout << " Sorties : Dossier '" << output.output_dir << "', intervalle VTK=" << output.vtk_interval << "\n"
               // Calcul et assignation numérique
