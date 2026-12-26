@@ -856,6 +856,11 @@ void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowField
                         if (obs.type == "CYLINDER") {
                             double dist = std::hypot(xc - obs.xc, yc - obs.yc) - obs.radius;
                             if (dist > 0.0) d_wall = std::min(d_wall, dist);
+                        } else if (obs.type == "ROUGH_BED_SINUS") {
+                            if (xc >= obs.x0 - 1.0e-9 && xc <= obs.x1 + 1.0e-9) {
+                                double dist = yc - rough_sinus_bed_y(obs, xc);
+                                if (dist > 0.0) d_wall = std::min(d_wall, dist);
+                            }
                         } else {
                             double dx_o = std::max({obs.x0 - xc, 0.0, xc - obs.x1});
                             double dy_o = std::max({obs.y0 - yc, 0.0, yc - obs.y1});

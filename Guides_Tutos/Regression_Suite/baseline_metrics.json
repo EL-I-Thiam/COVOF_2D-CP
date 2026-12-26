@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-21T00:22:00Z",
+  "generated_utc": "2026-12-26T15:24:43Z",
   "cases": {
     "R01a_laplacian_dirichlet_cg": {
       "cpp": {
@@ -62,7 +62,7 @@
       },
       "fortran": {
         "u_max": 0.343369718,
-        "div_max": 1.11577645e-10
+        "div_max": 4.88121487e-11
       }
     },
     "R06_lid_cavity_ab2_picard_tvd": {
@@ -90,11 +90,11 @@
       },
       "fortran": {
         "gmres_upw_u_max": 1.4841044420331773,
-        "gmres_upw_div_max": 8.48993098e-11,
-        "ilu0_u_max": 1.5045686478922564,
-        "ilu0_div_max": 1.84802238e-06,
+        "gmres_upw_div_max": 8.48967563e-11,
+        "ilu0_u_max": 1.5045649457904762,
+        "ilu0_div_max": 4.60092628e-07,
         "ssor_u_max": 1.5045678299437537,
-        "ssor_div_max": 1.96299643e-11
+        "ssor_div_max": 2.91626604e-12
       }
     },
     "R08_cylinder_wake_brinkman": {
@@ -131,10 +131,10 @@
         "T_l2": 0.2885341456065709
       },
       "fortran": {
-        "u_max": 3.2101200698640357e-06,
+        "u_max": 3.2101548518529063e-06,
         "T_min": -0.484385197,
         "T_max": 0.484385199,
-        "T_l2": 0.2885341455747687
+        "T_l2": 0.28853414557613344
       }
     },
     "R11a_young_laplace_vof_schemes": {
@@ -284,7 +284,7 @@
         "weir_vsm_mpi4_mass_water": 0.03125,
         "weir_vsm_mpi4_air_leak": 0.0,
         "weir_vsm_mpi4_solid_leak": 0.0,
-        "jet_vsm_mass_water": 0.013914455032,
+        "jet_vsm_mass_water": 0.013914459546,
         "jet_vsm_air_leak": 0.0,
         "jet_vsm_solid_leak": 0.0
       }
@@ -389,6 +389,40 @@
         "river_wale_mpi4_mut_max": 0.78313004,
         "river_wale_mpi4_mut_wall": 0.0074179122,
         "river_phi_mass": 0.01875
+      }
+    },
+    "R20_rough_bed_sinus_pebbles_mpi": {
+      "cpp": {
+        "sinus_solid_u": 0.0,
+        "sinus_u_max": 0.3844445805123799,
+        "sinus_mut_max": 0.09978682519299996,
+        "pebbles_masked_cells": 82.0,
+        "pebbles_u_max": 0.4121792901161841
+      },
+      "fortran": {
+        "sinus_solid_u": 0.0,
+        "sinus_u_max": 0.3844445809783107,
+        "sinus_mut_max": 0.0997868252,
+        "pebbles_masked_cells": 82.0,
+        "pebbles_u_max": 0.41217929032664863
+      }
+    },
+    "R21_nikuradse_log_law_sediment": {
+      "cpp": {
+        "ks_rough02_mpi4_u1": 0.23343088973586235,
+        "ks_rough02_mpi4_tau_err": 7.453593864337194e-08,
+        "ks_rough02_mpi4_S_mean": 25.00000000000108,
+        "ks_smooth0005_u1": 0.6225115294675343,
+        "ks_smooth0005_tau_err": 2.397539722309716e-08,
+        "ks_smooth0005_S_mean": 25.000000000001993
+      },
+      "fortran": {
+        "ks_rough02_mpi4_u1": 0.23343089,
+        "ks_rough02_mpi4_tau_err": 7.227284792854505e-08,
+        "ks_rough02_mpi4_S_mean": 25.0,
+        "ks_smooth0005_u1": 0.622511529,
+        "ks_smooth0005_tau_err": 2.5477487675118482e-08,
+        "ks_smooth0005_S_mean": 24.999999995000003
       }
     },
     "R19_compressible_allmach_piston_bubble": {

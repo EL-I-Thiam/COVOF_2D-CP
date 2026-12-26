@@ -117,100 +117,57 @@ public:
     }
 
     inline double get_cell_obstacle_perm(int i, int j) const {
-        double x = mesh.xc(i);
-        double y = mesh.yc(j);
+        const double x = mesh.xc(i);
+        const double y = mesh.yc(j);
         for (const auto& obs : obstacles) {
-            bool in = false;
-            if (obs.type == "CYLINDER") {
-                double dx = x - obs.xc;
-                double dy = y - obs.yc;
-                in = (dx * dx + dy * dy <= obs.radius * obs.radius);
-            } else {
-                in = (x >= obs.x0 - 1e-9 && x <= obs.x1 + 1e-9 &&
-                      y >= obs.y0 - 1e-9 && y <= obs.y1 + 1e-9);
-            }
-            if (in) return obs.permeability;
+            if (point_in_single_obstacle(obs, x, y)) return obs.permeability;
         }
         return 0.0;
     }
 
     inline bool is_point_in_obstacle(double x, double y) const {
-        // Boucle d'itération algorithmique
         for (const auto& obs : obstacles) {
-            // Évaluation de la condition de contrôle
-            if (obs.type == "CYLINDER") {
-                // Déclaration de variable typée
-                double dx = x - obs.xc;
-                // Déclaration de variable typée
-                double dy = y - obs.yc;
-                // Évaluation de la condition de contrôle
-                if (dx * dx + dy * dy <= obs.radius * obs.radius) return true;
-            } else {
-                // Évaluation de la condition de contrôle
-                if (x >= obs.x0 - 1e-9 && x <= obs.x1 + 1e-9 &&
-                    // Calcul et assignation numérique
-                    y >= obs.y0 - 1e-9 && y <= obs.y1 + 1e-9) {
-                    // Retour de fonction
-                    return true;
-                }
-            }
+            if (point_in_single_obstacle(obs, x, y)) return true;
         }
-        // Retour de fonction
         return false;
     }
 
     inline bool is_u_face_in_obstacle(int i, int j) const {
-        // Déclaration de variable typée
-        double x = mesh.xu(i);
-        // Déclaration de variable typée
-        double y = mesh.yc(j);
-        // Retour de fonction
-        return is_point_in_obstacle(x, y);
+        return is_point_in_obstacle(mesh.xu(i), mesh.yc(j));
     }
 
     inline double get_u_obstacle_perm(int i, int j) const {
-        double x = mesh.xu(i);
-        double y = mesh.yc(j);
+        const double x = mesh.xu(i);
+        const double y = mesh.yc(j);
         for (const auto& obs : obstacles) {
-            bool in = false;
-            if (obs.type == "CYLINDER") {
-                double dx = x - obs.xc;
-                double dy = y - obs.yc;
-                in = (dx * dx + dy * dy <= obs.radius * obs.radius);
-            } else {
-                in = (x >= obs.x0 - 1e-9 && x <= obs.x1 + 1e-9 &&
-                      y >= obs.y0 - 1e-9 && y <= obs.y1 + 1e-9);
-            }
-            if (in) return obs.permeability;
+            if (point_in_single_obstacle(obs, x, y)) return obs.permeability;
         }
         return 0.0;
     }
 
     inline bool is_v_face_in_obstacle(int i, int j) const {
-        // Déclaration de variable typée
-        double x = mesh.xc(i);
-        // Déclaration de variable typée
-        double y = mesh.yv(j);
-        // Retour de fonction
-        return is_point_in_obstacle(x, y);
+        return is_point_in_obstacle(mesh.xc(i), mesh.yv(j));
     }
 
     inline double get_v_obstacle_perm(int i, int j) const {
-        double x = mesh.xc(i);
-        double y = mesh.yv(j);
+        const double x = mesh.xc(i);
+        const double y = mesh.yv(j);
         for (const auto& obs : obstacles) {
-            bool in = false;
-            if (obs.type == "CYLINDER") {
-                double dx = x - obs.xc;
-                double dy = y - obs.yc;
-                in = (dx * dx + dy * dy <= obs.radius * obs.radius);
-            } else {
-                in = (x >= obs.x0 - 1e-9 && x <= obs.x1 + 1e-9 &&
-                      y >= obs.y0 - 1e-9 && y <= obs.y1 + 1e-9);
-            }
-            if (in) return obs.permeability;
+            if (point_in_single_obstacle(obs, x, y)) return obs.permeability;
         }
         return 0.0;
+    }
+
+    inline bool has_bottom_rough_log_wall() const {
+        return (turbulence.enabled &&
+                turbulence.wall_stress_model == "LOG_LAW" &&
+                turbulence.roughness_ks > 0.0);
+    }
+
+    inline double bottom_rough_log_coeff(const FlowFields& f_ref, int i) const {
+        const double rho_u = f_ref.rho_u[mesh.u_idx(i, 1)];
+        const double du = std::abs(f_ref.u[mesh.u_idx(i, 1)] - bc.bottom.u_val);
+        return rho_u * nikuradse_log_coeff(mesh.dy, turbulence.roughness_ks) * du * mesh.dx;
     }
 
     // Dimensions locales des inconnues propres (sans duplication)

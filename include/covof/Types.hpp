@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <iostream>
+#include <algorithm>
 #include <cmath>
 
 namespace covof {
@@ -62,7 +63,7 @@ struct BoundaryCondition {
  */
 struct Obstacle {
     // Déclaration de variable typée
-    std::string type = "BOX"; ///< Forme géométrique ("BOX", "CYLINDER")
+    std::string type = "BOX"; ///< Forme géométrique ("BOX", "CYLINDER", "ROUGH_BED_SINUS", "ROUGH_BED_PEBBLES")
     // Déclaration de variable typée
     double x0 = 0.0;          ///< Borne inférieure X [m]
     // Déclaration de variable typée
@@ -77,9 +78,39 @@ struct Obstacle {
     double yc = 0.0;          ///< Centre cylindre Y [m]
     // Déclaration de variable typée
     double radius = 0.0;      ///< Rayon cylindre [m]
+    double amplitude = 0.0;   ///< Hauteur crête-à-creux ROUGH_BED_SINUS [m]
+    double wavelength = 0.2;  ///< Longueur d'onde ROUGH_BED_SINUS [m]
+    double phase = 0.0;       ///< Déphasage ROUGH_BED_SINUS [rad]
     // Déclaration de variable typée
     double permeability = 1.0e-14; ///< Perméabilité de Darcy-Brinkman K
 };
+
+/**
+ * @brief Ordonnée analytique du lit sinusoïdal ROUGH_BED_SINUS en x
+ */
+inline double rough_sinus_bed_y(const Obstacle& obs, double x) {
+    const double lambda = (obs.wavelength > 1.0e-12) ? obs.wavelength : 0.2;
+    constexpr double kTwoPi = 6.283185307179586476925286766559;
+    return obs.y0 + 0.5 * std::max(0.0, obs.amplitude) *
+           (1.0 + std::sin(kTwoPi * (x - obs.x0) / lambda + obs.phase));
+}
+
+/**
+ * @brief Test géométrique uniforme d'appartenance d'un point (x, y) à un obstacle Brinkman
+ */
+inline bool point_in_single_obstacle(const Obstacle& obs, double x, double y) {
+    if (obs.type == "CYLINDER") {
+        const double dx = x - obs.xc;
+        const double dy = y - obs.yc;
+        return (dx * dx + dy * dy <= obs.radius * obs.radius);
+    }
+    if (obs.type == "ROUGH_BED_SINUS") {
+        if (x < obs.x0 - 1.0e-9 || x > obs.x1 + 1.0e-9) return false;
+        return (y >= -1.0e-9 && y <= rough_sinus_bed_y(obs, x) + 1.0e-9);
+    }
+    return (x >= obs.x0 - 1.0e-9 && x <= obs.x1 + 1.0e-9 &&
+            y >= obs.y0 - 1.0e-9 && y <= obs.y1 + 1.0e-9);
+}
 
 struct DomainBC {
     // Calcul et assignation numérique
@@ -367,7 +398,21 @@ struct TurbulenceConfig {
     double channel_height = 0.0;                ///< Hauteur d'eau h [m] (PARABOLIC_ROUSE, <=0 => ly)
     std::string wall_stress_model = "VISCOUS";  ///< "VISCOUS" | "QUADRATIC_CD" | "LOG_LAW"
     double bed_Cd = 0.0025;                     ///< Coefficient de traînée quadratique au lit
+    double roughness_ks = 0.0;                  ///< Rugosité équivalente de Nikuradse k_s [m] (>0 => loi log rugueuse)
     bool fix_thermal_boussinesq_sign = false;   ///< Correction explicite du signe Boussinesq thermique (-beta)
 };
+
+/**
+ * @brief Coefficient de frottement logarithmique de Nikuradse C_log(z1, ks) = (kappa / ln(1 + 30*z1/ks))^2
+ */
+inline double nikuradse_log_coeff(double dy, double roughness_ks) {
+    constexpr double kappa = 0.41;
+    const double z1 = 0.5 * std::max(1.0e-15, dy);
+    const double ks = std::max(1.0e-15, roughness_ks);
+    const double denom = std::log(1.0 + 30.0 * z1 / ks);
+    if (denom <= 1.0e-12) return 0.0;
+    const double ratio = kappa / denom;
+    return ratio * ratio;
+}
 
 } // namespace covof

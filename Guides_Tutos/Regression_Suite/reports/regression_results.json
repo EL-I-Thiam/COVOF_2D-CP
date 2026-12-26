@@ -1,11 +1,11 @@
 {
-  "timestamp": "2026-12-21T00:30:02Z",
+  "timestamp": "2026-12-26T15:33:15Z",
   "mode": "full",
   "engines": [
     "cpp",
     "fortran"
   ],
-  "total_wall_seconds": 482.02827708299446,
+  "total_wall_seconds": 512.3942584579927,
   "results": [
     {
       "id": "R00_cvi_math_solenoidality",
@@ -17,16 +17,16 @@
         "BILINEAR_Q1"
       ],
       "passed": true,
-      "elapsed_s": 0.15581408300204203,
+      "elapsed_s": 0.17869979099486955,
       "engine_results": {
         "math": {
           "passed": true,
-          "elapsed_s": 0.15577987500000745,
+          "elapsed_s": 0.178676458002883,
           "metrics": {
-            "max_div_cvi": 3.552713678800501e-11,
-            "max_div_q1": 80.66492312138784
+            "max_div_cvi": 2.8421709430404007e-11,
+            "max_div_q1": 79.99984483438016
           },
-          "note": "max|div(CVI)|=3.55e-11, max|div(Q1)|=8.07e+01"
+          "note": "max|div(CVI)|=2.84e-11, max|div(Q1)|=8.00e+01"
         }
       },
       "parity_note": "OK",
@@ -44,11 +44,11 @@
         "JACOBI"
       ],
       "passed": true,
-      "elapsed_s": 0.40497783401224297,
+      "elapsed_s": 0.3564361250028014,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 0.2687771249911748,
+          "elapsed_s": 0.21649862499907613,
           "metrics": {
             "err_l2": 2.48328e-05,
             "err_linf": 3.70797e-05
@@ -57,7 +57,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 0.12920562499493826,
+          "elapsed_s": 0.13031937499181367,
           "metrics": {
             "err_l2": 2.483279e-05,
             "err_linf": 3.707968e-05
@@ -79,11 +79,11 @@
         "DIRECT"
       ],
       "passed": true,
-      "elapsed_s": 0.6914213749987539,
+      "elapsed_s": 0.6825561670120806,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 0.42176599899539724,
+          "elapsed_s": 0.41451883398985956,
           "metrics": {
             "bicg_err_l2": 2.48328e-05,
             "direct_err_l2": 2.48328e-05,
@@ -93,7 +93,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 0.25813362501503434,
+          "elapsed_s": 0.25227541699132416,
           "metrics": {
             "bicg_err_l2": 2.483279e-05,
             "direct_err_l2": 2.483279e-05,
@@ -116,11 +116,11 @@
         "BICGSTAB2"
       ],
       "passed": true,
-      "elapsed_s": 0.3563292500039097,
+      "elapsed_s": 0.3491636669932632,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 0.22040987499349285,
+          "elapsed_s": 0.21490762500616256,
           "metrics": {
             "err_l2": 6.08723e-14,
             "err_linf": 7.48221e-14
@@ -129,7 +129,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 0.1311474590038415,
+          "elapsed_s": 0.1274237500037998,
           "metrics": {
             "err_l2": 1.11948e-13,
             "err_linf": 1.248307e-13
@@ -153,11 +153,11 @@
         "DIRECT"
       ],
       "passed": true,
-      "elapsed_s": 1.2076465830032248,
+      "elapsed_s": 1.2065141250059241,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 0.7021050000184914,
+          "elapsed_s": 0.698360625989153,
           "metrics": {
             "mono_err_l2": 0.0,
             "al_err_l2": 0.0,
@@ -167,7 +167,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 0.4885950830212096,
+          "elapsed_s": 0.4815205830091145,
           "metrics": {
             "mono_err_l2": 0.0,
             "al_err_l2": 0.0,
@@ -190,11 +190,11 @@
         "GEAR"
       ],
       "passed": true,
-      "elapsed_s": 2.4057602919929195,
+      "elapsed_s": 2.6508382909960346,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 1.2014011669962201,
+          "elapsed_s": 1.2006282090005698,
           "metrics": {
             "euler_err_l2": 4.79379e-06,
             "gear_err_l2": 2.74141e-06
@@ -203,7 +203,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 1.192436750003253,
+          "elapsed_s": 1.4311593739985256,
           "metrics": {
             "euler_err_l2": 4.793787e-06,
             "gear_err_l2": 2.741405e-06
@@ -225,11 +225,11 @@
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 4.6253700829984155,
+      "elapsed_s": 5.886156791006215,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 2.329656999994768,
+          "elapsed_s": 2.2739279579982394,
           "metrics": {
             "u_max": 0.34336971797681587,
             "div_max": 7.038290301943879e-11
@@ -238,12 +238,12 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 2.2789347499929136,
+          "elapsed_s": 3.5880614159977995,
           "metrics": {
             "u_max": 0.343369718,
-            "div_max": 1.11577645e-10
+            "div_max": 4.88121487e-11
           },
-          "note": "u_max=0.3434, div=1.12e-10"
+          "note": "u_max=0.3434, div=4.88e-11"
         }
       },
       "parity_note": "Parit\u00e9 u_max: diff=2.32e-11",
@@ -262,11 +262,11 @@
         "MONOLITHIC"
       ],
       "passed": true,
-      "elapsed_s": 13.991192207991844,
+      "elapsed_s": 14.612673750001704,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 7.672274999000365,
+          "elapsed_s": 7.616520625000703,
           "metrics": {
             "ab2_u_max": 0.753796250208634,
             "ab2_div_max": 3.8295278059763405e-10,
@@ -277,7 +277,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 6.293791999996756,
+          "elapsed_s": 6.968208001009771,
           "metrics": {
             "ab2_u_max": 0.7537962498451675,
             "ab2_div_max": 3.82962329e-10,
@@ -304,11 +304,11 @@
         "SSOR"
       ],
       "passed": true,
-      "elapsed_s": 45.43437950000225,
+      "elapsed_s": 46.79746754099324,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 21.50392333298805,
+          "elapsed_s": 22.490797126010875,
           "metrics": {
             "gmres_upw_u_max": 1.4841044401364756,
             "gmres_upw_div_max": 8.490363967439407e-11,
@@ -321,14 +321,14 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 23.897591791974264,
+          "elapsed_s": 24.26541329099564,
           "metrics": {
             "gmres_upw_u_max": 1.4841044420331773,
-            "gmres_upw_div_max": 8.48993098e-11,
-            "ilu0_u_max": 1.5045686478922564,
-            "ilu0_div_max": 1.84802238e-06,
+            "gmres_upw_div_max": 8.48967563e-11,
+            "ilu0_u_max": 1.5045649457904762,
+            "ilu0_div_max": 4.60092628e-07,
             "ssor_u_max": 1.5045678299437537,
-            "ssor_div_max": 1.96299643e-11
+            "ssor_div_max": 2.91626604e-12
           },
           "note": "gmres_upw:um=1.484 ; ilu0:um=1.505 ; ssor:um=1.505"
         }
@@ -347,11 +347,11 @@
         "GEAR"
       ],
       "passed": true,
-      "elapsed_s": 9.017390417007846,
+      "elapsed_s": 8.865278249999392,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 4.303716708003776,
+          "elapsed_s": 4.266531083005248,
           "metrics": {
             "u_max": 0.9883230573440405,
             "u_in_cyl": 0.0,
@@ -361,7 +361,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 4.698982582995086,
+          "elapsed_s": 4.584172957998817,
           "metrics": {
             "u_max": 0.988323057,
             "u_in_cyl": 0.0,
@@ -384,11 +384,11 @@
         "fix_thermal_boussinesq_sign"
       ],
       "passed": true,
-      "elapsed_s": 25.671262208998087,
+      "elapsed_s": 26.007339542004047,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 12.362073958996916,
+          "elapsed_s": 12.488366124991444,
           "metrics": {
             "u_max": 27.665855778657882,
             "T_min": -0.4908998373232037,
@@ -399,7 +399,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 13.296761834004428,
+          "elapsed_s": 13.504071833987837,
           "metrics": {
             "u_max": 27.665855809216485,
             "T_min": -0.490899837,
@@ -423,11 +423,11 @@
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 0.9422723750030855,
+      "elapsed_s": 1.3949476669949945,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 0.5708184169925516,
+          "elapsed_s": 0.5254725830018288,
           "metrics": {
             "u_max": 3.210149190523404e-06,
             "T_min": -0.4843851968367127,
@@ -438,17 +438,17 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 0.3513715000008233,
+          "elapsed_s": 0.8396847080002772,
           "metrics": {
-            "u_max": 3.2101200698640357e-06,
+            "u_max": 3.2101548518529063e-06,
             "T_min": -0.484385197,
             "T_max": 0.484385199,
-            "T_l2": 0.2885341455747687
+            "T_l2": 0.28853414557613344
           },
           "note": "u_max=0.000, T=[-0.484,0.484]"
         }
       },
-      "parity_note": "Parit\u00e9 T_l2: diff=3.18e-11",
+      "parity_note": "Parit\u00e9 T_l2: diff=3.04e-11",
       "baseline_alerts": []
     },
     {
@@ -465,11 +465,11 @@
         "diffusion_smoothing"
       ],
       "passed": true,
-      "elapsed_s": 4.119491792007466,
+      "elapsed_s": 4.777672958007315,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 2.1878441250155447,
+          "elapsed_s": 2.6010403750115074,
           "metrics": {
             "ciam_plic_dp": 4.026569298964561,
             "ciam_plic_u_sp": 0.003010788365083023,
@@ -485,7 +485,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 1.8818524989910657,
+          "elapsed_s": 2.1128917499881936,
           "metrics": {
             "ciam_plic_dp": 4.026569297211947,
             "ciam_plic_u_sp": 0.0030107883655528748,
@@ -518,11 +518,11 @@
         "MONOLITHIC"
       ],
       "passed": true,
-      "elapsed_s": 2.76465295899834,
+      "elapsed_s": 3.7921980419923784,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 1.5256645420013228,
+          "elapsed_s": 2.424377667004592,
           "metrics": {
             "dp": 4.066122083326757,
             "u_sp": 3.593176909156206e-05,
@@ -534,7 +534,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 1.2054457499907585,
+          "elapsed_s": 1.2560817499906989,
           "metrics": {
             "dp": 4.066122083026975,
             "u_sp": 3.5931769113238096e-05,
@@ -563,11 +563,11 @@
         "VAN_LEER"
       ],
       "passed": true,
-      "elapsed_s": 72.32078308300697,
+      "elapsed_s": 74.99864183399768,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 30.332359167019604,
+          "elapsed_s": 30.836051539998152,
           "metrics": {
             "wy_slic_mass_err": 0.00014287290246284853,
             "wy_slic_e1": 0.010307509535322223,
@@ -586,7 +586,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 41.72334500102443,
+          "elapsed_s": 43.83721524999419,
           "metrics": {
             "wy_slic_mass_err": 0.0001428729541421108,
             "wy_slic_e1": 0.010307509535344279,
@@ -619,11 +619,11 @@
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 14.199202666000929,
+      "elapsed_s": 14.037203207990387,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 7.358047208021162,
+          "elapsed_s": 7.449533874023473,
           "metrics": {
             "cvi_seq_mass_err": 6.886204463831679e-12,
             "cvi_seq_e1": 0.0067419379840797196,
@@ -637,7 +637,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 6.7006002080015605,
+          "elapsed_s": 6.42651858201134,
           "metrics": {
             "cvi_seq_mass_err": 2.1038470741874123e-12,
             "cvi_seq_e1": 0.006741937982915639,
@@ -670,11 +670,11 @@
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 14.855364333998295,
+      "elapsed_s": 15.681486707995646,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 6.416651124978671,
+          "elapsed_s": 6.649833543007844,
           "metrics": {
             "vsm_cvi_seq_err_l2": 0.0014778598045213237,
             "vsm_cvi_seq_peak_ratio": 0.9785566062993674,
@@ -700,7 +700,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 8.364119749006932,
+          "elapsed_s": 8.933751500022481,
           "metrics": {
             "vsm_cvi_seq_err_l2": 0.0014778598045213777,
             "vsm_cvi_seq_peak_ratio": 0.9785566062993685,
@@ -742,11 +742,11 @@
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 77.32251987500058,
+      "elapsed_s": 80.67435658299655,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 37.12648383399937,
+          "elapsed_s": 39.857112417012104,
           "metrics": {
             "weir_vsm_mpi4_mass_water": 0.03125,
             "weir_vsm_mpi4_air_leak": 0.0,
@@ -759,12 +759,12 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 40.18324549899262,
+          "elapsed_s": 40.795957042006194,
           "metrics": {
             "weir_vsm_mpi4_mass_water": 0.03125,
             "weir_vsm_mpi4_air_leak": 0.0,
             "weir_vsm_mpi4_solid_leak": 0.0,
-            "jet_vsm_mass_water": 0.013914455032,
+            "jet_vsm_mass_water": 0.013914459546,
             "jet_vsm_air_leak": 0.0,
             "jet_vsm_solid_leak": 0.0
           },
@@ -788,11 +788,11 @@
         "COMBINED"
       ],
       "passed": true,
-      "elapsed_s": 11.812582833008491,
+      "elapsed_s": 11.924336250012857,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 5.594361876021139,
+          "elapsed_s": 5.60020504098793,
           "metrics": {
             "rouse_vsm_mass_drift": 0.0,
             "rouse_vsm_S_max": 0.022272614431,
@@ -811,7 +811,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 6.193534748017555,
+          "elapsed_s": 6.281861916999333,
           "metrics": {
             "rouse_vsm_mass_drift": 0.0,
             "rouse_vsm_S_max": 0.022272614431,
@@ -845,11 +845,11 @@
         "w_s0>0"
       ],
       "passed": true,
-      "elapsed_s": 88.8887664579961,
+      "elapsed_s": 90.84832091699354,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 44.75283962600224,
+          "elapsed_s": 45.90863658400485,
           "metrics": {
             "bouss_front_adv": 0.5499999999999998,
             "bouss_mass_drift": 0.0,
@@ -864,7 +864,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 44.115824959983,
+          "elapsed_s": 44.902304707982694,
           "metrics": {
             "bouss_front_adv": 0.5499999999999998,
             "bouss_mass_drift": 0.0,
@@ -894,11 +894,11 @@
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 11.289647625002544,
+      "elapsed_s": 10.346850333997281,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 5.773207833000924,
+          "elapsed_s": 5.316173749015434,
           "metrics": {
             "mass_drift": 2.5181327028839924e-11,
             "air_leak": 0.0,
@@ -913,7 +913,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 5.503035332993022,
+          "elapsed_s": 5.004699166005594,
           "metrics": {
             "mass_drift": 2.5181327028839924e-11,
             "air_leak": 0.0,
@@ -946,11 +946,11 @@
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 28.512659125000937,
+      "elapsed_s": 26.342498333993717,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 14.052573916997062,
+          "elapsed_s": 12.939242540975101,
           "metrics": {
             "pois_wale_mut_max": 1.6816763579417628e-37,
             "pois_wale_mut_wall": 1.6816763579417628e-37,
@@ -968,7 +968,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 14.388608459019451,
+          "elapsed_s": 13.322369291985524,
           "metrics": {
             "pois_wale_mut_max": 1.68654137e-37,
             "pois_wale_mut_wall": 1.68654137e-37,
@@ -989,6 +989,95 @@
       "baseline_alerts": []
     },
     {
+      "id": "R20_rough_bed_sinus_pebbles_mpi",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Fonds rugueux Palier B0 : ROUGH_BED_SINUS (Van Driest) & ROUGH_BED_PEBBLES (Park-Miller, MPI np=4)",
+      "source": "Run_CASES/RUN_Biofilm_Fond_Rugueux/04_cas_palier_b0_nikuradse_fonds_rugueux",
+      "methods": [
+        "ROUGH_BED_SINUS",
+        "ROUGH_BED_PEBBLES",
+        "PARK_MILLER",
+        "VAN_DRIEST",
+        "WALE",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 1.470943874999648,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.7514025829877937,
+          "metrics": {
+            "sinus_solid_u": 0.0,
+            "sinus_u_max": 0.3844445805123799,
+            "sinus_mut_max": 0.09978682519299996,
+            "pebbles_masked_cells": 82.0,
+            "pebbles_u_max": 0.4121792901161841
+          },
+          "note": "sinus:u_sol=0.0e+00 ; pebbles:masked=82"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.6780946249928093,
+          "metrics": {
+            "sinus_solid_u": 0.0,
+            "sinus_u_max": 0.3844445809783107,
+            "sinus_mut_max": 0.0997868252,
+            "pebbles_masked_cells": 82.0,
+            "pebbles_u_max": 0.41217929032664863
+          },
+          "note": "sinus:u_sol=0.0e+00 ; pebbles:masked=82"
+        }
+      },
+      "parity_note": "Parit\u00e9 pebbles_masked_cells: diff=0.00e+00",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R21_nikuradse_log_law_sediment",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Loi de paroi rugueuse de Nikuradse (k_s) : bilan tau_b = rho*gx*H & \u00e9rosion K-P",
+      "source": "Run_CASES/RUN_Biofilm_Fond_Rugueux/04_cas_palier_b0_nikuradse_fonds_rugueux",
+      "methods": [
+        "LOG_LAW",
+        "NIKURADSE_KS",
+        "PARABOLIC_ROUSE",
+        "KRONE_PARTHENIADES",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 15.141928833007114,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 6.823330125000211,
+          "metrics": {
+            "ks_rough02_mpi4_u1": 0.23343088973586235,
+            "ks_rough02_mpi4_tau_err": 7.453593864337194e-08,
+            "ks_rough02_mpi4_S_mean": 25.00000000000108,
+            "ks_smooth0005_u1": 0.6225115294675343,
+            "ks_smooth0005_tau_err": 2.397539722309716e-08,
+            "ks_smooth0005_S_mean": 25.000000000001993
+          },
+          "note": "ks_rough02_mpi4:errTau=7.45e-08,u1=0.2334 ; ks_smooth0005:errTau=2.40e-08,u1=0.6225"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 8.293586500003585,
+          "metrics": {
+            "ks_rough02_mpi4_u1": 0.23343089,
+            "ks_rough02_mpi4_tau_err": 7.227284792854505e-08,
+            "ks_rough02_mpi4_S_mean": 25.0,
+            "ks_smooth0005_u1": 0.622511529,
+            "ks_smooth0005_tau_err": 2.5477487675118482e-08,
+            "ks_smooth0005_S_mean": 24.999999995000003
+          },
+          "note": "ks_rough02_mpi4:errTau=7.23e-08,u1=0.2334 ; ks_smooth0005:errTau=2.55e-08,u1=0.6225"
+        }
+      },
+      "parity_note": "Parit\u00e9 ks_rough02_mpi4_u1: diff=2.64e-10",
+      "baseline_alerts": []
+    },
+    {
       "id": "R19_compressible_allmach_piston_bubble",
       "group": "G4_AllMach_Compressible",
       "title": "All-Mach compressible : Piston (LINEAR/NASG, MONO/C-AAL) & Bulle (IDEAL_GAS + CVI)",
@@ -1004,11 +1093,11 @@
         "BUBBLE_CVI"
       ],
       "passed": true,
-      "elapsed_s": 51.036497791006695,
+      "elapsed_s": 53.3657106669998,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 27.35322454199195,
+          "elapsed_s": 28.503090834012255,
           "metrics": {
             "piston_mono_lin_p_rel_err": 0.0025949997773579018,
             "piston_mono_lin_rho_rel_err": 0.0025949995292983015,
@@ -1023,7 +1112,7 @@
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 23.6375502509909,
+          "elapsed_s": 24.79394920899358,
           "metrics": {
             "piston_mono_lin_p_rel_err": 0.0025950000000001224,
             "piston_mono_lin_rho_rel_err": 0.0025949994756023155,

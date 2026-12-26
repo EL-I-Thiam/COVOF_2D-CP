@@ -707,6 +707,9 @@ inline double compute_bed_shear_stress(const Mesh2D& mesh, const FlowFields& fie
             return rho_c * std::max(0.0, turb_cfg->bed_Cd) * du * du;
         }
         if (turb_cfg->wall_stress_model == "LOG_LAW") {
+            if (turb_cfg->roughness_ks > 0.0) {
+                return rho_c * nikuradse_log_coeff(dy, turb_cfg->roughness_ks) * du * du;
+            }
             if (turb_cfg->u_star > 0.0) {
                 return rho_c * turb_cfg->u_star * turb_cfg->u_star;
             }
@@ -3722,38 +3725,6 @@ void build_effective_diffusivity(const Mesh2D& mesh, double gamma_mol, double sc
     if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) gamma_eff[mesh.cell_idx(nx + 1, j)] = gamma_eff[mesh.cell_idx(nx, j)];
     if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) gamma_eff[mesh.cell_idx(i, 0)]      = gamma_eff[mesh.cell_idx(i, 1)];
     if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) gamma_eff[mesh.cell_idx(i, ny + 1)] = gamma_eff[mesh.cell_idx(i, ny)];
-}
-
-inline double compute_bed_shear_stress(const Mesh2D& mesh, const FlowFields& fields,
-                                       const DomainBC& bc_s, const TurbulenceConfig* turb_cfg,
-                                       int i, int j, bool is_obs_top) {
-    const int idx = mesh.cell_idx(i, j);
-    const double dy = mesh.dy;
-    const double u_c = 0.5 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
-    double du = 0.0;
-    if (is_obs_top) {
-        du = std::abs(u_c);
-    } else if (bc_s.bottom.type == BCType::DIRICHLET) {
-        du = std::abs(u_c - bc_s.bottom.u_val);
-    } else {
-        return 0.0;
-    }
-
-    if (turb_cfg && turb_cfg->enabled) {
-        const double rho_c = (!fields.rho.empty()) ? std::max(1.0e-12, fields.rho[idx]) : 1.0;
-        if (turb_cfg->wall_stress_model == "QUADRATIC_CD") {
-            return rho_c * std::max(0.0, turb_cfg->bed_Cd) * du * du;
-        }
-        if (turb_cfg->wall_stress_model == "LOG_LAW") {
-            if (turb_cfg->u_star > 0.0) {
-                return rho_c * turb_cfg->u_star * turb_cfg->u_star;
-            }
-            const double cd_eff = std::max(1.0e-5, turb_cfg->bed_Cd);
-            return rho_c * cd_eff * du * du;
-        }
-    }
-    const double mu_w = std::max(1.0e-12, fields.mu[idx]);
-    return mu_w * du / (0.5 * dy);
 }
 
 } // namespace covof

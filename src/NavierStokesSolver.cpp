@@ -557,8 +557,14 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
             double shear_N = mu_node_N * ((tf.u[mesh.u_idx(i, j + 1)] - tf.u[mesh.u_idx(i, j)]) / dy +
                                           (tf.v[mesh.v_idx(i, j + 1)] - tf.v[mesh.v_idx(i - 1, j + 1)]) / dx) * dx;
             // Déclaration de variable typée
-            double shear_S = mu_node_S * ((tf.u[mesh.u_idx(i, j)] - tf.u[mesh.u_idx(i, j - 1)]) / dy +
-                                          (tf.v[mesh.v_idx(i, j)] - tf.v[mesh.v_idx(i - 1, j)]) / dx) * dx;
+            double shear_S = 0.0;
+            if (j == 1 && mesh.is_boundary_bottom && bc.bottom.type == BCType::DIRICHLET &&
+                has_bottom_rough_log_wall() && !(has_obs && is_u_face_in_obstacle(i, j))) {
+                shear_S = bottom_rough_log_coeff(fields_old, i) * tf.u[mesh.u_idx(i, j)];
+            } else {
+                shear_S = mu_node_S * ((tf.u[mesh.u_idx(i, j)] - tf.u[mesh.u_idx(i, j - 1)]) / dy +
+                                       (tf.v[mesh.v_idx(i, j)] - tf.v[mesh.v_idx(i - 1, j)]) / dx) * dx;
+            }
             // Calcul et assignation numérique
             val -= (shear_N - shear_S);
 
@@ -964,11 +970,15 @@ void NavierStokesSolver::assemble_rhs(const FlowFields& fields, double dt, std::
             }
             // Évaluation de la condition de contrôle
             if (j == 1 && mesh.is_boundary_bottom && bc.bottom.type == BCType::DIRICHLET) {
-                // Déclaration de variable typée
-                double mu_S = fields.mu_node[mesh.node_idx(i, j)];
-                double coeff_wall = (mesh.ny_local >= 2) ? (8.0 / 3.0) : 2.0;
-                // Calcul et assignation numérique
-                val += mu_S * (coeff_wall * bc.bottom.u_val / dy) * dx;
+                if (has_bottom_rough_log_wall() && !is_u_face_in_obstacle(i, j)) {
+                    val += bottom_rough_log_coeff(fields, i) * bc.bottom.u_val;
+                } else {
+                    // Déclaration de variable typée
+                    double mu_S = fields.mu_node[mesh.node_idx(i, j)];
+                    double coeff_wall = (mesh.ny_local >= 2) ? (8.0 / 3.0) : 2.0;
+                    // Calcul et assignation numérique
+                    val += mu_S * (coeff_wall * bc.bottom.u_val / dy) * dx;
+                }
             }
 
             // Calcul et assignation numérique
@@ -1660,7 +1670,9 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
 
             if (j == 1 && mesh.is_boundary_bottom) {
                 if (bc.bottom.type == BCType::DIRICHLET) {
-                    if (ny >= 2) {
+                    if (has_bottom_rough_log_wall() && !is_u_face_in_obstacle(i, j)) {
+                        diag_wall_y += bottom_rough_log_coeff(fields, i);
+                    } else if (ny >= 2) {
                         diag_wall_y += 3.0 * cS_raw;
                         cN_extra    += cS_raw / 3.0;
                     } else {

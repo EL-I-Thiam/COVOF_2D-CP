@@ -585,7 +585,53 @@ bool Config::load_from_json(const std::string& filepath) {
             obs.radius = get_double(obs_block, "radius", 0.0);
             // Calcul et assignation numérique
             obs.permeability = get_double(obs_block, "permeability", 1.0e-14);
-            obstacles.push_back(obs);
+            if (obs.type == "ROUGH_BED_SINUS") {
+                obs.amplitude  = get_double(obs_block, "amplitude", 0.05);
+                obs.wavelength = get_double(obs_block, "wavelength", 0.2);
+                obs.phase      = get_double(obs_block, "phase", 0.0);
+                if (obs.x1 <= obs.x0) obs.x1 = lx;
+                obstacles.push_back(obs);
+            } else if (obs.type == "ROUGH_BED_PEBBLES") {
+                const double x0_p = obs.x0;
+                const double x1_p = (obs.x1 > obs.x0) ? obs.x1 : lx;
+                const double y0_p = obs.y0;
+                const double d50 = std::max(1.0e-9, get_double(obs_block, "d50", 0.10));
+                double spacing = get_double(obs_block, "spacing", 0.0);
+                if (spacing <= 0.0) spacing = 1.2 * d50;
+                const double sigma_g = std::max(1.0, get_double(obs_block, "sigma_g", 1.0));
+                long long rng_s = static_cast<long long>(get_int(obs_block, "seed", 42));
+                if (rng_s <= 0) rng_s = 1;
+                auto next_u = [&rng_s]() -> double {
+                    rng_s = (rng_s * 16807LL) % 2147483647LL;
+                    return static_cast<double>(rng_s) / 2147483647.0;
+                };
+                constexpr double kTwoPi = 6.283185307179586476925286766559;
+                const double r50 = 0.5 * d50;
+                const double ln_sg = std::log(sigma_g);
+                for (double x_p = x0_p + 0.5 * spacing; x_p <= x1_p + 1.0e-9; x_p += spacing) {
+                    double r_i = r50;
+                    if (sigma_g > 1.0) {
+                        const double u1 = std::max(1.0e-12, next_u());
+                        const double u2 = next_u();
+                        const double z_g = std::sqrt(-2.0 * std::log(u1)) * std::cos(kTwoPi * u2);
+                        r_i = r50 * std::exp(ln_sg * z_g);
+                        r_i = std::max(0.5 * r50, std::min(1.8 * r50, r_i));
+                    }
+                    Obstacle cyl;
+                    cyl.type         = "CYLINDER";
+                    cyl.xc           = x_p;
+                    cyl.yc           = y0_p;
+                    cyl.radius       = r_i;
+                    cyl.x0           = x_p - r_i;
+                    cyl.x1           = x_p + r_i;
+                    cyl.y0           = y0_p - r_i;
+                    cyl.y1           = y0_p + r_i;
+                    cyl.permeability = obs.permeability;
+                    obstacles.push_back(cyl);
+                }
+            } else {
+                obstacles.push_back(obs);
+            }
             // Calcul et assignation numérique
             pos = end_pos + 1;
         }
@@ -772,6 +818,7 @@ bool Config::load_from_json(const std::string& filepath) {
         turbulence.channel_height              = get_double(turb_block, "channel_height", turbulence.channel_height);
         turbulence.wall_stress_model           = get_string(turb_block, "wall_stress_model", turbulence.wall_stress_model);
         turbulence.bed_Cd                      = get_double(turb_block, "bed_Cd", turbulence.bed_Cd);
+        turbulence.roughness_ks                = get_double(turb_block, "roughness_ks", turbulence.roughness_ks);
         turbulence.fix_thermal_boussinesq_sign = get_bool(turb_block, "fix_thermal_boussinesq_sign", turbulence.fix_thermal_boussinesq_sign);
     }
 
@@ -797,10 +844,20 @@ void Config::print() const {
     if (!obstacles.empty()) {
         std::cout << " Obstacles immerges : " << obstacles.size() << " defini(s) [Brinkman]\n";
         // Boucle d'itération algorithmique
-        for (size_t i = 0; i < obstacles.size(); ++i) {
-            std::cout << "   - Obstacle " << i+1 << " : [" << obstacles[i].x0 << ", " << obstacles[i].x1
-                      // Calcul et assignation numérique
-                      << "] x [" << obstacles[i].y0 << ", " << obstacles[i].y1 << "], K=" << obstacles[i].permeability << "\n";
+        const size_t n_print = std::min<size_t>(obstacles.size(), 16);
+        for (size_t i = 0; i < n_print; ++i) {
+            if (obstacles[i].type == "ROUGH_BED_SINUS") {
+                std::cout << "   - Obstacle " << i + 1 << " [SINUS] : [" << obstacles[i].x0 << ", " << obstacles[i].x1
+                          << "], y0=" << obstacles[i].y0 << ", A=" << obstacles[i].amplitude
+                          << ", lambda=" << obstacles[i].wavelength << ", K=" << obstacles[i].permeability << "\n";
+            } else {
+                std::cout << "   - Obstacle " << i + 1 << " : [" << obstacles[i].x0 << ", " << obstacles[i].x1
+                          // Calcul et assignation numérique
+                          << "] x [" << obstacles[i].y0 << ", " << obstacles[i].y1 << "], K=" << obstacles[i].permeability << "\n";
+            }
+        }
+        if (obstacles.size() > n_print) {
+            std::cout << "   ... (" << (obstacles.size() - n_print) << " autre(s) obstacle(s) masque(s))\n";
         }
     }
     // Calcul et assignation numérique

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List
@@ -214,6 +215,168 @@ def _compress_bubble_cfg() -> Dict[str, Any]:
             "write_markers_vtk": True,
         },
         "output": {"vtk_interval": 200, "log_interval": 200, "write_csv_history": True},
+    }
+
+
+def _rough_bed_sinus_cfg() -> Dict[str, Any]:
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R20_ROUGH_BED_SINUS",
+        "mesh": {"nx": 40, "ny": 20, "lx": 1.0, "ly": 0.4},
+        "physics": {
+            "enable_two_phase": False,
+            "enable_convection": True,
+            "convective_scheme": "CENTERED",
+            "fluid1": {"rho": 1000.0, "mu": 0.1},
+            "gx": 0.0,
+            "gy": 0.0,
+        },
+        "obstacles": [
+            {
+                "type": "ROUGH_BED_SINUS",
+                "x0": 0.1,
+                "x1": 0.9,
+                "y0": 0.02,
+                "amplitude": 0.08,
+                "wavelength": 0.4,
+                "phase": 0.3,
+                "permeability": 1.0e-14,
+            }
+        ],
+        "turbulence": {
+            "enabled": True,
+            "model": "SMAGORINSKY",
+            "wall_damping": "VAN_DRIEST",
+            "u_star": 0.05,
+        },
+        "time": {"time_scheme": "EULER", "dt": 0.02, "t_final": 0.1, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "DIRICHLET", "profile": "UNIFORM", "u": 0.2, "v": 0.0},
+            "right": {"type": "NEUMANN", "u": 0.0, "v": 0.0},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0},
+            "top": {"type": "FREE_SLIP", "u": 0.0, "v": 0.0},
+        },
+        "solver": {
+            "type": "MONOLITHIC",
+            "preconditioner": "BLOCK_TRIANGULAR",
+            "linear_solver": "FGMRES",
+            "tol": 1e-11,
+            "max_iter": 150,
+            "gmres_restart": 30,
+        },
+        "output": {"vtk_interval": 5, "log_interval": 5, "write_csv_history": False},
+    }
+
+
+def _rough_bed_pebbles_cfg() -> Dict[str, Any]:
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R20_ROUGH_BED_PEBBLES",
+        "mesh": {"nx": 50, "ny": 24, "lx": 1.0, "ly": 0.4},
+        "physics": {
+            "enable_two_phase": False,
+            "enable_convection": True,
+            "convective_scheme": "CENTERED",
+            "fluid1": {"rho": 1000.0, "mu": 0.05},
+            "gx": 0.0,
+            "gy": 0.0,
+        },
+        "obstacles": [
+            {
+                "type": "ROUGH_BED_PEBBLES",
+                "x0": 0.1,
+                "x1": 0.9,
+                "y0": 0.02,
+                "d50": 0.08,
+                "spacing": 0.11,
+                "sigma_g": 1.35,
+                "seed": 42,
+                "permeability": 1.0e-14,
+            }
+        ],
+        "sediment": {
+            "enabled": True,
+            "scheme": "EULERIAN_TVD",
+            "buoyancy_mode": "NONE",
+            "w_s0": 0.0,
+            "diffusivity": 1.0e-5,
+            "bed_flux_enabled": False,
+            "mask_obstacles": True,
+            "ic_type": "UNIFORM",
+            "ic_value": 1.0,
+        },
+        "turbulence": {"enabled": True, "model": "WALE"},
+        "time": {"time_scheme": "EULER", "dt": 0.02, "t_final": 0.1, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "DIRICHLET", "profile": "UNIFORM", "u": 0.25, "v": 0.0, "S_type": "DIRICHLET", "S": 1.0},
+            "right": {"type": "NEUMANN", "u": 0.0, "v": 0.0, "S_type": "NEUMANN"},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0, "S_type": "NEUMANN"},
+            "top": {"type": "FREE_SLIP", "u": 0.0, "v": 0.0, "S_type": "NEUMANN"},
+        },
+        "solver": {
+            "type": "MONOLITHIC",
+            "preconditioner": "BLOCK_TRIANGULAR",
+            "linear_solver": "FGMRES",
+            "tol": 1e-11,
+            "max_iter": 150,
+            "gmres_restart": 30,
+        },
+        "output": {"vtk_interval": 5, "log_interval": 5, "write_csv_history": False},
+    }
+
+
+def _nikuradse_log_law_cfg(ks: float, t_final: float) -> Dict[str, Any]:
+    dt = 5.0
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R21_NIKURADSE_LOG_LAW",
+        "mesh": {"nx": 16, "ny": 20, "lx": 0.4, "ly": 0.2},
+        "physics": {
+            "enable_two_phase": False,
+            "enable_convection": False,
+            "fluid1": {"rho": 1000.0, "mu": 1.0e-3},
+            "gx": 0.01,
+            "gy": 0.0,
+        },
+        "turbulence": {
+            "enabled": True,
+            "model": "PARABOLIC_ROUSE",
+            "u_star": math.sqrt(0.01 * 0.2),
+            "channel_height": 0.2,
+            "wall_stress_model": "LOG_LAW",
+            "roughness_ks": ks,
+        },
+        "sediment": {
+            "enabled": True,
+            "scheme": "EULERIAN_TVD",
+            "buoyancy_mode": "NONE",
+            "w_s0": 0.0,
+            "diffusivity": 1.0e-5,
+            "bed_flux_enabled": True,
+            "initial_bed_mass": 5.0,
+            "tau_cd": 1.0,
+            "tau_ce": 0.2,
+            "M_e": 1.0e-3,
+            "erodible_infinite_bed": False,
+            "write_diagnostics": True,
+            "ic_type": "ZERO",
+        },
+        "time": {"time_scheme": "EULER", "dt": dt, "t_final": t_final, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "PERIODIC", "S_type": "PERIODIC"},
+            "right": {"type": "PERIODIC", "S_type": "PERIODIC"},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0, "S_type": "NEUMANN"},
+            "top": {"type": "FREE_SLIP", "u": 0.0, "v": 0.0, "S_type": "NEUMANN"},
+        },
+        "solver": {
+            "type": "MONOLITHIC",
+            "preconditioner": "BLOCK_TRIANGULAR",
+            "linear_solver": "FGMRES",
+            "tol": 1e-11,
+            "max_iter": 150,
+            "gmres_restart": 30,
+        },
+        "output": {"vtk_interval": int(round(t_final / dt)), "log_interval": 50, "write_csv_history": False},
     }
 
 
@@ -614,6 +777,42 @@ def build_regression_cases() -> List[Dict[str, Any]]:
             "np": 1,
             "check": "turbulence_les",
             "thresholds": {"max_wall_mut_damped": 1.0e-5, "min_mut_core": 1.0e-6},
+        },
+        {
+            "id": "R20_rough_bed_sinus_pebbles_mpi",
+            "group": "G3_VSM_Sediment_LES",
+            "title": "Fonds rugueux Palier B0 : ROUGH_BED_SINUS (Van Driest) & ROUGH_BED_PEBBLES (Park-Miller, MPI np=4)",
+            "source": "Run_CASES/RUN_Biofilm_Fond_Rugueux/04_cas_palier_b0_nikuradse_fonds_rugueux",
+            "methods": ["ROUGH_BED_SINUS", "ROUGH_BED_PEBBLES", "PARK_MILLER", "VAN_DRIEST", "WALE", "MPI_NP4"],
+            "tier": "quick",
+            "kind": "multi_sim",
+            "subruns": [
+                ("sinus_vd_mpi4", _rough_bed_sinus_cfg(), 4),
+                ("pebbles_mask_mpi4", _rough_bed_pebbles_cfg(), 4),
+            ],
+            "engines": ["cpp", "fortran"],
+            "np": 4,
+            "check": "rough_bed_generators",
+            "thresholds": {"max_solid_u": 1.0e-12, "min_masked_pebbles": 15},
+            "parity_metric": "pebbles_masked_cells",
+        },
+        {
+            "id": "R21_nikuradse_log_law_sediment",
+            "group": "G3_VSM_Sediment_LES",
+            "title": "Loi de paroi rugueuse de Nikuradse (k_s) : bilan tau_b = rho*gx*H & érosion K-P",
+            "source": "Run_CASES/RUN_Biofilm_Fond_Rugueux/04_cas_palier_b0_nikuradse_fonds_rugueux",
+            "methods": ["LOG_LAW", "NIKURADSE_KS", "PARABOLIC_ROUSE", "KRONE_PARTHENIADES", "MPI_NP4"],
+            "tier": "quick",
+            "kind": "multi_sim",
+            "subruns": [
+                ("ks_rough02_mpi4", _nikuradse_log_law_cfg(0.02, 800.0), 4),
+                ("ks_smooth0005", _nikuradse_log_law_cfg(0.0005, 1200.0), 1),
+            ],
+            "engines": ["cpp", "fortran"],
+            "np": 1,
+            "check": "nikuradse_log_law",
+            "thresholds": {"max_tau_rel_err": 1.0e-3},
+            "parity_metric": "ks_rough02_mpi4_u1",
         },
 
         # --- GROUPE 4 : Compressible All-Mach (spécifications Run_CASES/validation_cas_8 & 9) ---

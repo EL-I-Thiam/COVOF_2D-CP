@@ -210,15 +210,7 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
             for (int i = 0; i <= mesh.nx_local + 1; ++i) {
                 double xc = mesh.xc(i);
                 for (const auto& obs : config.obstacles) {
-                    bool inside = false;
-                    if (obs.type == "BOX") {
-                        inside = (xc >= obs.x0 - 1.0e-9 && xc <= obs.x1 + 1.0e-9 &&
-                                  yc >= obs.y0 - 1.0e-9 && yc <= obs.y1 + 1.0e-9);
-                    } else if (obs.type == "CYLINDER") {
-                        double dxo = xc - obs.xc, dyo = yc - obs.yc;
-                        inside = (dxo * dxo + dyo * dyo <= obs.radius * obs.radius);
-                    }
-                    if (inside) {
+                    if (point_in_single_obstacle(obs, xc, yc)) {
                         fields.solid_mask[mesh.cell_idx(i, j)] = 1;
                         break;
                     }

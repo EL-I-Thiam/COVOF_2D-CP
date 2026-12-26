@@ -675,6 +675,64 @@ def evaluate_single(case: Dict[str, Any], engine: str, timeout_s: int) -> Tuple[
                 f"Amortissement Van Driest inactif : vd={metrics['pois_smag_vd_mut_wall']:.2e} vs none={metrics['pois_smag_none_mut_wall']:.2e}"
             )
 
+        elif check_kind == "rough_bed_generators":
+            for sn, (scfg, out_dir, _, _, _) in sub_outputs.items():
+                tag = f"{cid}__{sn}"
+                xc, yc, f1 = assemble_vtr_step(out_dir, tag, -1)
+                check_array_finite(f1)
+                vmag = np.hypot(f1["Velocity_X"], f1["Velocity_Y"])
+                if sn == "sinus_vd_mpi4":
+                    obs = scfg["obstacles"][0]
+                    X, Y = np.meshgrid(xc, yc)
+                    dy = scfg["mesh"]["ly"] / scfg["mesh"]["ny"]
+                    wl = obs["wavelength"]
+                    y_bed = obs["y0"] + 0.5 * obs["amplitude"] * (
+                        1.0 + np.sin(2.0 * math.pi * (X - obs["x0"]) / wl + obs["phase"])
+                    )
+                    in_core = (X >= obs["x0"] - 1e-9) & (X <= obs["x1"] + 1e-9) & (Y < y_bed - dy)
+                    u_solid = float(np.max(vmag[in_core]))
+                    u_max = float(np.max(vmag))
+                    mut_max = float(np.max(f1["TurbulentViscosity"]))
+                    metrics.update({"sinus_solid_u": u_solid, "sinus_u_max": u_max, "sinus_mut_max": mut_max})
+                    assert u_solid <= thr["max_solid_u"], f"sinus u_solid={u_solid:.2e}"
+                    assert u_max > 0.05 and mut_max > 0.0
+                    notes.append(f"sinus:u_sol={u_solid:.1e}")
+                elif sn == "pebbles_mask_mpi4":
+                    S_arr = f1["Scalar_S"]
+                    n_masked = float(np.sum(S_arr < 1.0e-12))
+                    u_max = float(np.max(vmag))
+                    metrics.update({"pebbles_masked_cells": n_masked, "pebbles_u_max": u_max})
+                    assert n_masked >= thr["min_masked_pebbles"], f"pebbles masked={n_masked}"
+                    assert float(np.min(S_arr)) >= -1.0e-12
+                    notes.append(f"pebbles:masked={int(n_masked)}")
+
+        elif check_kind == "nikuradse_log_law":
+            for sn, (scfg, out_dir, _, _, _) in sub_outputs.items():
+                tag = f"{cid}__{sn}"
+                _, _, f1 = assemble_vtr_step(out_dir, tag, -1)
+                check_array_finite(f1)
+                rho = scfg["physics"]["fluid1"]["rho"]
+                gx = scfg["physics"]["gx"]
+                H = scfg["mesh"]["ly"]
+                dy = H / scfg["mesh"]["ny"]
+                ks = scfg["turbulence"]["roughness_ks"]
+                clog = (0.41 / math.log(1.0 + 30.0 * (0.5 * dy) / ks)) ** 2
+                u1 = float(np.mean(f1["Velocity_X"][0, :]))
+                tau_b = rho * clog * u1 * u1
+                tau_ex = rho * gx * H
+                tau_err = abs(tau_b - tau_ex) / tau_ex
+                s_mean = float(np.mean(f1["Scalar_S"]))
+                metrics[f"{sn}_u1"] = u1
+                metrics[f"{sn}_tau_err"] = tau_err
+                metrics[f"{sn}_S_mean"] = s_mean
+                assert tau_err <= thr["max_tau_rel_err"], f"{sn}: tau_err={tau_err:.3e}"
+                if sn == "ks_rough02_mpi4":
+                    assert s_mean > 0.0, "Aucune érosion Krone-Partheniades déclenchée"
+                notes.append(f"{sn}:errTau={tau_err:.2e},u1={u1:.4f}")
+            assert metrics["ks_smooth0005_u1"] > metrics["ks_rough02_mpi4_u1"], (
+                f"Monotonie k_s violée: smooth={metrics['ks_smooth0005_u1']:.4f} vs rough={metrics['ks_rough02_mpi4_u1']:.4f}"
+            )
+
         elif check_kind == "compressible_allmach":
             p0 = 101325.0
             rho2_0 = 1.176829268
