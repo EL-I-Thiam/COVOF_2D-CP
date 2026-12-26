@@ -764,6 +764,44 @@ def evaluate_single(case: Dict[str, Any], engine: str, timeout_s: int) -> Tuple[
                 assert rho_err <= thr["max_rho_rel_err"], f"{sn}: rho_err={rho_err:.3e}"
                 notes.append(f"{sn}:errP={100*p_err:.2f}%")
 
+        elif check_kind == "biofilm_dbs_b1":
+            for sn, (scfg, out_dir, _, _, _) in sub_outputs.items():
+                tag = f"{cid}__{sn}"
+                _, yc, f1 = assemble_vtr_step(out_dir, tag, -1)
+                check_array_finite(f1)
+                row_b = read_last_csv_row(out_dir / "biofilm_diagnostics.csv")
+                assert row_b, f"{sn}: biofilm_diagnostics.csv manquant"
+                if sn == "pdb_kc_mpi4":
+                    h_b, H, K_eff = 0.25, 1.0, 1.0e-3
+                    lam = 1.0 / math.sqrt(K_eff)
+                    u_D = K_eff
+                    lam_hb = lam * h_b
+                    c_sinh = (H - h_b) / (lam * math.cosh(lam_hb)) + u_D * math.tanh(lam_hb)
+                    u_hb = u_D * (1.0 - math.cosh(lam_hb)) + c_sinh * math.sinh(lam_hb)
+                    u_ex = np.where(
+                        yc <= h_b,
+                        u_D * (1.0 - np.cosh(lam * yc)) + c_sinh * np.sinh(lam * yc),
+                        u_hb + (H * (yc - h_b) - 0.5 * (yc * yc - h_b * h_b)),
+                    )
+                    u_prof = np.mean(f1["Velocity_X"], axis=1)
+                    l2_err = float(np.linalg.norm(u_prof - u_ex) / np.linalg.norm(u_ex))
+                    assert l2_err <= thr["max_pdb_l2"], f"pdb_kc_mpi4 L2={l2_err:.3e}"
+                    assert abs(float(row_b["k_eff_min"]) - K_eff) < 1e-12
+                    metrics["pdb_kc_l2_err"] = l2_err
+                    metrics["pdb_kc_u_mean"] = float(np.mean(u_prof))
+                    notes.append(f"pdb:L2={l2_err:.2e}")
+                elif sn == "vof_smooth_vsm_cvi":
+                    row_phi = read_last_csv_row(out_dir / "scalar_plume_diagnostics.csv")
+                    assert row_phi, "scalar_plume_diagnostics.csv manquant"
+                    air_leak = float(row_phi["mass_air_leak"])
+                    bio_mask = f1["Biomass_B"] > 1e-6
+                    phi_bio = float(np.max(f1["Scalar_Phi"][bio_mask]))
+                    assert air_leak <= thr["max_air_leak"], f"air_leak={air_leak:.3e}"
+                    assert phi_bio >= thr["min_phi_bio"], f"phi_bio={phi_bio:.3e}"
+                    metrics["vof_biovolume"] = float(row_b["biovolume"])
+                    metrics["vof_phi_in_bio"] = phi_bio
+                    notes.append(f"vof_bio:phi={phi_bio:.3f}")
+
     except AssertionError as exc:
         return False, total_time, metrics, str(exc)
 

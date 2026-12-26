@@ -84,6 +84,11 @@ public:
      * @brief Exporte les diagnostics temporels du transport sédimentaire & turbidité (Palier P3)
      */
     void write_sediment_diagnostics(int step, double t, bool init_header);
+
+    /**
+     * @brief Exporte les diagnostics du biofilm poreux Kozeny-Carman (Palier B1)
+     */
+    void write_biofilm_diagnostics(int step, double t, bool init_header);
 };
 
 } // namespace covof

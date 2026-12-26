@@ -126,7 +126,8 @@ public:
     static void apply_scalar_bc_cfg(const Mesh2D& mesh, const DomainBC& bc, std::vector<double>& phi);
     static void compute_active_mask(const Mesh2D& mesh, const FlowFields& fields,
                                     const ScalarTransportConfig& s_cfg, bool enable_two_phase,
-                                    std::vector<int>& active_mask);
+                                    std::vector<int>& active_mask,
+                                    const BiofilmConfig* bio_cfg = nullptr);
     static void solve_diffusion_coupled(const Mesh2D& mesh, const DomainBC& bc,
                                         const ScalarTransportConfig& s_cfg,
                                         const std::vector<int>& active_mask,
@@ -147,7 +148,8 @@ public:
                       const FlowFields& fields_np1, double t_n, double dt,
                       std::vector<double>& phi,
                       const TurbulenceConfig* turb_cfg = nullptr,
-                      CombinedP2GDiagnostics* combined_diag = nullptr);
+                      CombinedP2GDiagnostics* combined_diag = nullptr,
+                      const BiofilmConfig* bio_cfg = nullptr);
 
     // --- Extensions Palier P3 : sédiments avec vitesse de chute w_s et flux au lit ---
     static double compute_settling_velocity(const SedimentConfig& sed_cfg, double s_val);
@@ -165,7 +167,8 @@ public:
                        bool enable_two_phase, double gy,
                        const FlowFields& fields_n, FlowFields& fields_np1,
                        double t_n, double dt, std::vector<double>& S,
-                       const TurbulenceConfig* turb_cfg = nullptr);
+                       const TurbulenceConfig* turb_cfg = nullptr,
+                       const BiofilmConfig* bio_cfg = nullptr);
 };
 
 } // namespace covof

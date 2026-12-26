@@ -446,6 +446,20 @@
         "bubble_mono_cvi_p_rel_err": 0.00010847776578381686,
         "bubble_mono_cvi_rho_rel_err": 0.00010847262125221631
       }
+    },
+    "R22_biofilm_dbs_kozeny_carman": {
+      "cpp": {
+        "pdb_kc_l2_err": 0.0032595978273892746,
+        "pdb_kc_u_mean": 0.16069547669971151,
+        "vof_biovolume": 0.060007451293,
+        "vof_phi_in_bio": 0.9993613417098243
+      },
+      "fortran": {
+        "pdb_kc_l2_err": 0.0032595981367256233,
+        "pdb_kc_u_mean": 0.1606954767530625,
+        "vof_biovolume": 0.060007451293,
+        "vof_phi_in_bio": 0.99936134
+      }
     }
   }
 }

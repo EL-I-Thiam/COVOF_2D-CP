@@ -65,6 +65,7 @@ public:
     FluidProperties fluid2;
     SedimentConfig sediment;
     TurbulenceConfig turbulence;
+    BiofilmConfig biofilm;
     // Déclaration de variable typée
     std::vector<Obstacle> obstacles;
 
@@ -168,6 +169,52 @@ public:
         const double rho_u = f_ref.rho_u[mesh.u_idx(i, 1)];
         const double du = std::abs(f_ref.u[mesh.u_idx(i, 1)] - bc.bottom.u_val);
         return rho_u * nikuradse_log_coeff(mesh.dy, turbulence.roughness_ks) * du * mesh.dx;
+    }
+
+    inline double get_cell_brinkman_inv_perm(const FlowFields& f, int i, int j) const {
+        double inv_k = 0.0;
+        if (is_cell_in_obstacle(i, j)) {
+            const double p_obs = get_cell_obstacle_perm(i, j);
+            if (p_obs > 1.0e-12) inv_k += 1.0 / p_obs;
+        }
+        if (biofilm.enabled && !f.inv_K.empty()) {
+            inv_k += std::max(0.0, f.inv_K[mesh.cell_idx(i, j)]);
+        }
+        return inv_k;
+    }
+
+    inline double get_u_brinkman_coeff(const FlowFields& f, int i, int j, double dvol) const {
+        double inv_k = 0.0;
+        if (!obstacles.empty() && is_u_face_in_obstacle(i, j)) {
+            const double p_obs = get_u_obstacle_perm(i, j);
+            if (p_obs > 1.0e-12) inv_k += 1.0 / p_obs;
+        }
+        if (biofilm.enabled && !f.inv_K.empty()) {
+            const double ik_w = f.inv_K[mesh.cell_idx(i - 1, j)];
+            const double ik_e = f.inv_K[mesh.cell_idx(i, j)];
+            inv_k += 0.5 * (std::max(0.0, ik_w) + std::max(0.0, ik_e));
+        }
+        if (inv_k <= 0.0) return 0.0;
+        const double mu_u = 0.5 * (laminar_mu_cell(f, mesh.cell_idx(i - 1, j)) +
+                                   laminar_mu_cell(f, mesh.cell_idx(i, j)));
+        return mu_u * inv_k * dvol;
+    }
+
+    inline double get_v_brinkman_coeff(const FlowFields& f, int i, int j, double dvol) const {
+        double inv_k = 0.0;
+        if (!obstacles.empty() && is_v_face_in_obstacle(i, j)) {
+            const double p_obs = get_v_obstacle_perm(i, j);
+            if (p_obs > 1.0e-12) inv_k += 1.0 / p_obs;
+        }
+        if (biofilm.enabled && !f.inv_K.empty()) {
+            const double ik_s = f.inv_K[mesh.cell_idx(i, j - 1)];
+            const double ik_n = f.inv_K[mesh.cell_idx(i, j)];
+            inv_k += 0.5 * (std::max(0.0, ik_s) + std::max(0.0, ik_n));
+        }
+        if (inv_k <= 0.0) return 0.0;
+        const double mu_v = 0.5 * (laminar_mu_cell(f, mesh.cell_idx(i, j - 1)) +
+                                   laminar_mu_cell(f, mesh.cell_idx(i, j)));
+        return mu_v * inv_k * dvol;
     }
 
     // Dimensions locales des inconnues propres (sans duplication)

@@ -666,18 +666,30 @@ void exchange_tvd_mpi_face_values(const Mesh2D& mesh, const std::vector<double>&
 
 void build_effective_diffusivity(const Mesh2D& mesh, double gamma_mol, double sc_t,
                                  const FlowFields& fields, const TurbulenceConfig* turb_cfg,
+                                 const BiofilmConfig* bio_cfg,
                                  std::vector<double>& gamma_eff) {
-    if (!turb_cfg || !turb_cfg->enabled || fields.mu_t.empty()) {
+    const bool turb_on = (turb_cfg && turb_cfg->enabled && !fields.mu_t.empty());
+    const bool bio_on = (bio_cfg && bio_cfg->enabled && !fields.B.empty() && !fields.eps_f.empty());
+    if (!turb_on && !bio_on) {
         gamma_eff.clear();
         return;
     }
     const int nx = mesh.nx_local;
     const int ny = mesh.ny_local;
     const double inv_sct = 1.0 / std::max(1.0e-6, sc_t);
-    gamma_eff.assign(fields.mu_t.size(), std::max(0.0, gamma_mol));
-    for (size_t k = 0; k < fields.mu_t.size(); ++k) {
-        const double rho_k = (!fields.rho.empty()) ? std::max(1.0e-12, fields.rho[k]) : 1.0;
-        gamma_eff[k] = std::max(0.0, gamma_mol) + std::max(0.0, fields.mu_t[k]) * inv_sct / rho_k;
+    const size_t ncells = static_cast<size_t>(mesh.nx_ghost * mesh.ny_ghost);
+    gamma_eff.assign(ncells, std::max(0.0, gamma_mol));
+    for (size_t k = 0; k < ncells; ++k) {
+        double g_mol_loc = std::max(0.0, gamma_mol);
+        if (bio_on) {
+            g_mol_loc *= biofilm_diffusivity_factor(fields.B[k], fields.eps_f[k], *bio_cfg);
+        }
+        double g_turb_loc = 0.0;
+        if (turb_on) {
+            const double rho_k = (!fields.rho.empty()) ? std::max(1.0e-12, fields.rho[k]) : 1.0;
+            g_turb_loc = std::max(0.0, fields.mu_t[k]) * inv_sct / rho_k;
+        }
+        gamma_eff[k] = g_mol_loc + g_turb_loc;
     }
     MpiComm::sync_cell_scalar(mesh, gamma_eff);
     if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) gamma_eff[mesh.cell_idx(0, j)]      = gamma_eff[mesh.cell_idx(1, j)];
@@ -2165,10 +2177,14 @@ void ScalarVsmSolver::apply_scalar_bc_cfg(const Mesh2D& mesh, const DomainBC& bc
 
 void ScalarVsmSolver::compute_active_mask(const Mesh2D& mesh, const FlowFields& fields,
                                           const ScalarTransportConfig& s_cfg, bool enable_two_phase,
-                                          std::vector<int>& active_mask) {
+                                          std::vector<int>& active_mask,
+                                          const BiofilmConfig* bio_cfg) {
     const int nx = mesh.nx_local;
     const int ny = mesh.ny_local;
     active_mask.assign(mesh.nx_ghost * mesh.ny_ghost, 1);
+
+    const bool exclude_biofilm = (bio_cfg && bio_cfg->enabled && !bio_cfg->allow_scalar_inside &&
+                                  fields.B.size() == static_cast<size_t>(mesh.nx_ghost * mesh.ny_ghost));
 
     std::vector<double> mask_d(mesh.nx_ghost * mesh.ny_ghost, 1.0);
     for (int j = 0; j <= ny + 1; ++j) {
@@ -2177,6 +2193,9 @@ void ScalarVsmSolver::compute_active_mask(const Mesh2D& mesh, const FlowFields& 
             bool ok = true;
             if (s_cfg.mask_obstacles && fields.solid_mask.size() == static_cast<size_t>(mesh.nx_ghost * mesh.ny_ghost)) {
                 if (fields.solid_mask[idx] != 0) ok = false;
+            }
+            if (ok && exclude_biofilm && fields.B[idx] > 1.0e-6) {
+                ok = false;
             }
             if (ok && enable_two_phase && s_cfg.phase_confined) {
                 if (fields.C[idx] < s_cfg.water_threshold) ok = false;
@@ -2790,14 +2809,18 @@ void ScalarVsmSolver::step_coupled(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
                                    const FlowFields& fields_np1, double t_n, double dt,
                                    std::vector<double>& phi,
                                    const TurbulenceConfig* turb_cfg,
-                                   CombinedP2GDiagnostics* combined_diag) {
+                                   CombinedP2GDiagnostics* combined_diag,
+                                   const BiofilmConfig* bio_cfg) {
     std::vector<int> active_mask;
-    compute_active_mask(mesh, fields_np1, s_cfg, enable_two_phase, active_mask);
+    compute_active_mask(mesh, fields_np1, s_cfg, enable_two_phase, active_mask, bio_cfg);
 
     std::vector<double> gamma_eff;
     const std::vector<double>* gamma_ptr = nullptr;
-    if (turb_cfg && turb_cfg->enabled && !fields_np1.mu_t.empty()) {
-        build_effective_diffusivity(mesh, s_cfg.diffusivity, turb_cfg->Sc_t_phi, fields_np1, turb_cfg, gamma_eff);
+    const bool turb_on = (turb_cfg && turb_cfg->enabled && !fields_np1.mu_t.empty());
+    const bool bio_on = (bio_cfg && bio_cfg->enabled && !fields_np1.B.empty() && !fields_np1.eps_f.empty());
+    if (turb_on || bio_on) {
+        const double sc_t = turb_cfg ? turb_cfg->Sc_t_phi : 0.7;
+        build_effective_diffusivity(mesh, s_cfg.diffusivity, sc_t, fields_np1, turb_cfg, bio_cfg, gamma_eff);
         gamma_ptr = &gamma_eff;
     }
 
@@ -3408,17 +3431,21 @@ void ScalarVsmSolver::step_sediment(const Mesh2D& mesh, const VsmConfig& vsm_cfg
                                     bool enable_two_phase, double gy,
                                     const FlowFields& fields_n, FlowFields& fields_np1,
                                     double t_n, double dt, std::vector<double>& S,
-                                    const TurbulenceConfig* turb_cfg) {
+                                    const TurbulenceConfig* turb_cfg,
+                                    const BiofilmConfig* bio_cfg) {
     const ScalarTransportConfig s_view = to_scalar_transport_config(sed_cfg);
     const DomainBC bc_s = make_sediment_bc(bc);
 
     std::vector<int> active_mask;
-    compute_active_mask(mesh, fields_np1, s_view, enable_two_phase, active_mask);
+    compute_active_mask(mesh, fields_np1, s_view, enable_two_phase, active_mask, bio_cfg);
 
     std::vector<double> gamma_eff_S;
     const std::vector<double>* gamma_ptr = nullptr;
-    if (turb_cfg && turb_cfg->enabled && !fields_np1.mu_t.empty()) {
-        build_effective_diffusivity(mesh, s_view.diffusivity, turb_cfg->Sc_t_S, fields_np1, turb_cfg, gamma_eff_S);
+    const bool turb_on = (turb_cfg && turb_cfg->enabled && !fields_np1.mu_t.empty());
+    const bool bio_on = (bio_cfg && bio_cfg->enabled && !fields_np1.B.empty() && !fields_np1.eps_f.empty());
+    if (turb_on || bio_on) {
+        const double sc_t = turb_cfg ? turb_cfg->Sc_t_S : 0.7;
+        build_effective_diffusivity(mesh, s_view.diffusivity, sc_t, fields_np1, turb_cfg, bio_cfg, gamma_eff_S);
         gamma_ptr = &gamma_eff_S;
     }
 
@@ -3483,9 +3510,9 @@ void ScalarVsmSolver::step_sediment(const Mesh2D& mesh, const VsmConfig& vsm_cfg
         }
         MpiComm::sync_v(mesh, fn_eff.v);
         MpiComm::sync_v(mesh, fnp1_eff.v);
-        step_coupled(mesh, vsm_cfg, s_adv_vsm, bc_s, enable_two_phase, fn_eff, fnp1_eff, t_n, dt, S, nullptr, &comb_diag);
+        step_coupled(mesh, vsm_cfg, s_adv_vsm, bc_s, enable_two_phase, fn_eff, fnp1_eff, t_n, dt, S, nullptr, &comb_diag, bio_cfg);
     } else {
-        step_coupled(mesh, vsm_cfg, s_adv_vsm, bc_s, enable_two_phase, fields_n, fields_np1, t_n, dt, S);
+        step_coupled(mesh, vsm_cfg, s_adv_vsm, bc_s, enable_two_phase, fields_n, fields_np1, t_n, dt, S, nullptr, nullptr, bio_cfg);
     }
 
     // Sauvegarde du champ post-P2G S* pour incrément FLIP final
@@ -3703,28 +3730,6 @@ void exchange_tvd_mpi_face_values(const Mesh2D& mesh, const std::vector<double>&
                      phi_T_neg.data(), nx + 2, MPI_DOUBLE, mesh.rank_top,    754,
                      mesh.comm, MPI_STATUS_IGNORE);
     }
-}
-
-void build_effective_diffusivity(const Mesh2D& mesh, double gamma_mol, double sc_t,
-                                 const FlowFields& fields, const TurbulenceConfig* turb_cfg,
-                                 std::vector<double>& gamma_eff) {
-    if (!turb_cfg || !turb_cfg->enabled || fields.mu_t.empty()) {
-        gamma_eff.clear();
-        return;
-    }
-    const int nx = mesh.nx_local;
-    const int ny = mesh.ny_local;
-    const double inv_sct = 1.0 / std::max(1.0e-6, sc_t);
-    gamma_eff.assign(fields.mu_t.size(), std::max(0.0, gamma_mol));
-    for (size_t k = 0; k < fields.mu_t.size(); ++k) {
-        const double rho_k = (!fields.rho.empty()) ? std::max(1.0e-12, fields.rho[k]) : 1.0;
-        gamma_eff[k] = std::max(0.0, gamma_mol) + std::max(0.0, fields.mu_t[k]) * inv_sct / rho_k;
-    }
-    MpiComm::sync_cell_scalar(mesh, gamma_eff);
-    if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) gamma_eff[mesh.cell_idx(0, j)]      = gamma_eff[mesh.cell_idx(1, j)];
-    if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) gamma_eff[mesh.cell_idx(nx + 1, j)] = gamma_eff[mesh.cell_idx(nx, j)];
-    if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) gamma_eff[mesh.cell_idx(i, 0)]      = gamma_eff[mesh.cell_idx(i, 1)];
-    if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) gamma_eff[mesh.cell_idx(i, ny + 1)] = gamma_eff[mesh.cell_idx(i, ny)];
 }
 
 } // namespace covof

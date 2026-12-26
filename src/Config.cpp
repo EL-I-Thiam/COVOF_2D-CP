@@ -822,6 +822,34 @@ bool Config::load_from_json(const std::string& filepath) {
         turbulence.fix_thermal_boussinesq_sign = get_bool(turb_block, "fix_thermal_boussinesq_sign", turbulence.fix_thermal_boussinesq_sign);
     }
 
+    // Biofilm poreux Darcy-Brinkman-Stokes (Palier B1)
+    std::string bio_block = extract_value(json, "biofilm");
+    if (!bio_block.empty()) {
+        biofilm.enabled             = get_bool(bio_block, "enabled", biofilm.enabled);
+        biofilm.perm_model          = get_string(bio_block, "perm_model", biofilm.perm_model);
+        biofilm.K0_bio              = get_double(bio_block, "K0_bio", biofilm.K0_bio);
+        biofilm.rho_bio             = get_double(bio_block, "rho_bio", biofilm.rho_bio);
+        biofilm.eps_min             = get_double(bio_block, "eps_min", biofilm.eps_min);
+        biofilm.les_damping_mode    = get_string(bio_block, "les_damping_mode", biofilm.les_damping_mode);
+        biofilm.les_damping_exp     = get_double(bio_block, "les_damping_exp", biofilm.les_damping_exp);
+        biofilm.eps_turb_thresh     = get_double(bio_block, "eps_turb_thresh", biofilm.eps_turb_thresh);
+        biofilm.diffusivity_model   = get_string(bio_block, "diffusivity_model", biofilm.diffusivity_model);
+        biofilm.diffusivity_ratio   = get_double(bio_block, "diffusivity_ratio", biofilm.diffusivity_ratio);
+        biofilm.allow_scalar_inside = get_bool(bio_block, "allow_scalar_inside", biofilm.allow_scalar_inside);
+        biofilm.write_diagnostics   = get_bool(bio_block, "write_diagnostics", biofilm.write_diagnostics);
+        biofilm.ic_type             = get_string(bio_block, "ic_type", biofilm.ic_type);
+        biofilm.ic_eps0             = get_double(bio_block, "ic_eps0", biofilm.ic_eps0);
+        biofilm.ic_x0               = get_double(bio_block, "ic_x0", biofilm.ic_x0);
+        biofilm.ic_y0               = get_double(bio_block, "ic_y0", biofilm.ic_y0);
+        biofilm.ic_x1               = get_double(bio_block, "ic_x1", biofilm.ic_x1);
+        biofilm.ic_y1               = get_double(bio_block, "ic_y1", biofilm.ic_y1);
+        biofilm.ic_xc               = get_double(bio_block, "ic_xc", biofilm.ic_xc);
+        biofilm.ic_yc               = get_double(bio_block, "ic_yc", biofilm.ic_yc);
+        biofilm.ic_radius           = get_double(bio_block, "ic_radius", biofilm.ic_radius);
+        biofilm.ic_smooth_delta     = get_double(bio_block, "ic_smooth_delta", biofilm.ic_smooth_delta);
+        biofilm.ic_layer_thickness  = get_double(bio_block, "ic_layer_thickness", biofilm.ic_layer_thickness);
+    }
+
     // Retour de fonction
     return true;
 }
@@ -960,6 +988,13 @@ void Config::print() const {
                   << ", Pr_t=" << turbulence.Pr_t
                   << ", damping=" << turbulence.wall_damping
                   << ", bed_tau=" << turbulence.wall_stress_model << "\n";
+    }
+    if (biofilm.enabled) {
+        std::cout << " Biofilm DBS B1 : model=" << biofilm.perm_model
+                  << ", K0=" << biofilm.K0_bio << " m^2"
+                  << ", rho_bio=" << biofilm.rho_bio << " kg/m^3"
+                  << ", eps_min=" << biofilm.eps_min
+                  << ", ic=" << biofilm.ic_type << " (eps0=" << biofilm.ic_eps0 << ")\n";
     }
     std::cout << " Sorties : Dossier '" << output.output_dir << "', intervalle VTK=" << output.vtk_interval << "\n"
               // Calcul et assignation numérique

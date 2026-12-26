@@ -853,20 +853,9 @@ void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowField
                     if (bc.bottom.type == BCType::DIRICHLET) d_wall = std::min(d_wall, yc);
                     if (bc.top.type == BCType::DIRICHLET)    d_wall = std::min(d_wall, mesh.ly - yc);
                     for (const auto& obs : obstacles) {
-                        if (obs.type == "CYLINDER") {
-                            double dist = std::hypot(xc - obs.xc, yc - obs.yc) - obs.radius;
-                            if (dist > 0.0) d_wall = std::min(d_wall, dist);
-                        } else if (obs.type == "ROUGH_BED_SINUS") {
-                            if (xc >= obs.x0 - 1.0e-9 && xc <= obs.x1 + 1.0e-9) {
-                                double dist = yc - rough_sinus_bed_y(obs, xc);
-                                if (dist > 0.0) d_wall = std::min(d_wall, dist);
-                            }
-                        } else {
-                            double dx_o = std::max({obs.x0 - xc, 0.0, xc - obs.x1});
-                            double dy_o = std::max({obs.y0 - yc, 0.0, yc - obs.y1});
-                            double dist = std::hypot(dx_o, dy_o);
-                            if (dist > 0.0) d_wall = std::min(d_wall, dist);
-                        }
+                        if (obs.type == "ROUGH_BED_SINUS" && (xc < obs.x0 - 1.0e-9 || xc > obs.x1 + 1.0e-9)) continue;
+                        const double dist = point_obstacle_distance(obs, xc, yc);
+                        if (dist > 0.0) d_wall = std::min(d_wall, dist);
                     }
                     if (d_wall < 1.0e9) {
                         const double nu_lam = std::max(1.0e-15, fluid1.mu / rho_c);
@@ -893,6 +882,10 @@ void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowField
                 nu_t *= std::pow(1.0 + 10.0 * std::max(0.0, ri_g), -0.25);
             }
 
+            if (biofilm.enabled && !fields.eps_f.empty()) {
+                nu_t *= biofilm_les_factor(fields.eps_f[idx], biofilm);
+            }
+
             fields.mu_t[idx] = std::max(0.0, rho_c * nu_t);
         }
     }
@@ -912,6 +905,94 @@ void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowField
             fields.mu_t_node[mesh.node_idx(i, j)] = 0.25 * (mt_sw + mt_se + mt_nw + mt_ne);
         }
     }
+}
+
+void InterfaceTracker::init_biofilm_fields(const Mesh2D& mesh, FlowFields& fields) const {
+    if (!biofilm.enabled) return;
+    const int n_cells = mesh.nx_ghost * mesh.ny_ghost;
+    fields.B.assign(n_cells, 0.0);
+    fields.eps_f.assign(n_cells, 1.0);
+    fields.inv_K.assign(n_cells, 0.0);
+
+    const double eps0 = std::clamp(biofilm.ic_eps0, biofilm.eps_min, 1.0);
+    const double b0 = biofilm.rho_bio * (1.0 - eps0);
+    const double delta = std::max(1.0e-9, biofilm.ic_smooth_delta);
+
+    for (int j = 1; j <= mesh.ny_local; ++j) {
+        const double yc = mesh.yc(j);
+        for (int i = 1; i <= mesh.nx_local; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            if (!fields.solid_mask.empty() && fields.solid_mask[idx] != 0) continue;
+            if (enable_two_phase && fields.C[idx] < 0.5) continue;
+
+            const double xc = mesh.xc(i);
+            double b_val = 0.0;
+            if (biofilm.ic_type == "BOX") {
+                if (xc >= biofilm.ic_x0 - 1.0e-9 && xc <= biofilm.ic_x1 + 1.0e-9 &&
+                    yc >= biofilm.ic_y0 - 1.0e-9 && yc <= biofilm.ic_y1 + 1.0e-9) {
+                    b_val = b0;
+                }
+            } else if (biofilm.ic_type == "SMOOTH_BOX") {
+                if (xc >= biofilm.ic_x0 - 1.0e-9 && xc <= biofilm.ic_x1 + 1.0e-9 &&
+                    yc >= biofilm.ic_y0 - 1.0e-9) {
+                    const double blend = 0.5 * (1.0 - std::tanh((yc - biofilm.ic_y1) / delta));
+                    b_val = b0 * blend;
+                }
+            } else if (biofilm.ic_type == "DISK") {
+                const double dxp = xc - biofilm.ic_xc;
+                const double dyp = yc - biofilm.ic_yc;
+                if (dxp * dxp + dyp * dyp <= biofilm.ic_radius * biofilm.ic_radius) {
+                    b_val = b0;
+                }
+            } else if (biofilm.ic_type == "CONFORMAL_BED") {
+                double d_bed = yc;
+                for (const auto& obs : obstacles) {
+                    const double d_obs = point_obstacle_distance(obs, xc, yc);
+                    d_bed = std::min(d_bed, d_obs);
+                }
+                if (d_bed >= 0.0 && d_bed <= biofilm.ic_layer_thickness + 1.0e-9) {
+                    b_val = b0;
+                }
+            }
+            fields.B[idx] = b_val;
+        }
+    }
+    update_biofilm_porous_fields(mesh, fields);
+}
+
+void InterfaceTracker::update_biofilm_porous_fields(const Mesh2D& mesh, FlowFields& fields) const {
+    if (!biofilm.enabled || fields.B.empty()) return;
+    const int nx = mesh.nx_local;
+    const int ny = mesh.ny_local;
+    const double inv_rho_bio = 1.0 / std::max(1.0e-12, biofilm.rho_bio);
+
+    for (int j = 1; j <= ny; ++j) {
+        for (int i = 1; i <= nx; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            if (!fields.solid_mask.empty() && fields.solid_mask[idx] != 0) {
+                fields.B[idx] = 0.0;
+                fields.eps_f[idx] = 1.0;
+                fields.inv_K[idx] = 0.0;
+                continue;
+            }
+            const double b_val = std::max(0.0, fields.B[idx]);
+            const double eps_val = std::clamp(1.0 - b_val * inv_rho_bio, biofilm.eps_min, 1.0);
+            fields.B[idx] = b_val;
+            fields.eps_f[idx] = eps_val;
+            fields.inv_K[idx] = kozeny_carman_inv_k(b_val, eps_val, biofilm);
+        }
+    }
+
+    auto sync_with_neumann = [&](std::vector<double>& arr) {
+        MpiComm::sync_cell_scalar(mesh, arr);
+        if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) arr[mesh.cell_idx(0, j)]      = arr[mesh.cell_idx(1, j)];
+        if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) arr[mesh.cell_idx(nx + 1, j)] = arr[mesh.cell_idx(nx, j)];
+        if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) arr[mesh.cell_idx(i, 0)]      = arr[mesh.cell_idx(i, 1)];
+        if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) arr[mesh.cell_idx(i, ny + 1)] = arr[mesh.cell_idx(i, ny)];
+    };
+    sync_with_neumann(fields.B);
+    sync_with_neumann(fields.eps_f);
+    sync_with_neumann(fields.inv_K);
 }
 
 void InterfaceTracker::compute_curvature_and_CSF(const Mesh2D& mesh, FlowFields& fields) {

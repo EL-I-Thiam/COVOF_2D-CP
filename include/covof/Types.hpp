@@ -112,6 +112,27 @@ inline bool point_in_single_obstacle(const Obstacle& obs, double x, double y) {
             y >= obs.y0 - 1.0e-9 && y <= obs.y1 + 1.0e-9);
 }
 
+/**
+ * @brief Distance minimale d'un point (x, y) à l'extérieur d'un obstacle Brinkman (<=0 si intérieur)
+ */
+inline double point_obstacle_distance(const Obstacle& obs, double x, double y) {
+    if (obs.type == "CYLINDER") {
+        return std::hypot(x - obs.xc, y - obs.yc) - obs.radius;
+    }
+    if (obs.type == "ROUGH_BED_SINUS") {
+        if (x < obs.x0 - 1.0e-9 || x > obs.x1 + 1.0e-9) {
+            const double dx_e = std::max(obs.x0 - x, x - obs.x1);
+            const double x_cl = std::max(obs.x0, std::min(obs.x1, x));
+            const double dy_e = std::max(0.0, y - rough_sinus_bed_y(obs, x_cl));
+            return std::hypot(dx_e, dy_e);
+        }
+        return y - rough_sinus_bed_y(obs, x);
+    }
+    const double dx_o = std::max({obs.x0 - x, 0.0, x - obs.x1});
+    const double dy_o = std::max({obs.y0 - y, 0.0, y - obs.y1});
+    return std::hypot(dx_o, dy_o);
+}
+
 struct DomainBC {
     // Calcul et assignation numérique
     BoundaryCondition left;    ///< Frontière x = 0
@@ -413,6 +434,71 @@ inline double nikuradse_log_coeff(double dy, double roughness_ks) {
     if (denom <= 1.0e-12) return 0.0;
     const double ratio = kappa / denom;
     return ratio * ratio;
+}
+
+/**
+ * @brief Paramètres du module biofilm poreux Darcy-Brinkman-Stokes (Palier B1)
+ */
+struct BiofilmConfig {
+    bool enabled = false;
+    std::string perm_model = "KOZENY_CARMAN";       ///< "KOZENY_CARMAN" | "CONSTANT_POROUS"
+    double K0_bio = 1.0e-6;                         ///< Perméabilité de référence Kozeny-Carman [m^2]
+    double rho_bio = 1040.0;                        ///< Masse volumique intrinsèque du biofilm [kg/m^3]
+    double eps_min = 0.10;                          ///< Porosité fluide minimale autorisée [-]
+    std::string les_damping_mode = "POROSITY_POWER";///< "POROSITY_POWER" | "HARD_THRESHOLD" | "NONE"
+    double les_damping_exp = 2.0;                   ///< Exposant d'atténuation LES en porosité
+    double eps_turb_thresh = 0.99;                  ///< Seuil pour mode HARD_THRESHOLD
+    std::string diffusivity_model = "MILLINGTON_QUIRK"; ///< "MILLINGTON_QUIRK" | "CONSTANT_RATIO"
+    double diffusivity_ratio = 0.25;                ///< Ratio Gamma_eff / Gamma_mol si CONSTANT_RATIO
+    bool allow_scalar_inside = true;                ///< Permettre le transport de Phi/S dans le biofilm poreux
+    bool write_diagnostics = true;                  ///< Écrire biofilm_diagnostics.csv
+
+    std::string ic_type = "ZERO";                   ///< "ZERO" | "BOX" | "SMOOTH_BOX" | "DISK" | "CONFORMAL_BED"
+    double ic_eps0 = 0.25;                          ///< Porosité initiale dans la colonie [-]
+    double ic_x0 = 0.0, ic_y0 = 0.0, ic_x1 = 1.0, ic_y1 = 0.2;
+    double ic_xc = 0.5, ic_yc = 0.0, ic_radius = 0.1;
+    double ic_smooth_delta = 0.02;                  ///< Épaisseur de transition tanh (SMOOTH_BOX) [m]
+    double ic_layer_thickness = 0.04;               ///< Épaisseur sur lit/galets (CONFORMAL_BED) [m]
+};
+
+/**
+ * @brief Perméabilité inverse locale K^{-1}(eps_f) selon Kozeny-Carman ou milieu poreux constant
+ */
+inline double kozeny_carman_inv_k(double b_val, double eps_f, const BiofilmConfig& cfg) {
+    if (!cfg.enabled || b_val <= 1.0e-15) return 0.0;
+    const double k0 = std::max(1.0e-30, cfg.K0_bio);
+    if (cfg.perm_model == "CONSTANT_POROUS") {
+        return 1.0 / k0;
+    }
+    const double e_eff = std::max(std::clamp(eps_f, cfg.eps_min, 1.0), std::max(1.0e-6, cfg.eps_min));
+    const double phi_b = std::max(0.0, 1.0 - e_eff);
+    return (phi_b * phi_b) / (k0 * e_eff * e_eff * e_eff);
+}
+
+/**
+ * @brief Facteur d'atténuation de la viscosité turbulente sous-maille dans le biofilm poreux
+ */
+inline double biofilm_les_factor(double eps_f, const BiofilmConfig& cfg) {
+    if (!cfg.enabled || eps_f >= 1.0 - 1.0e-12) return 1.0;
+    if (cfg.les_damping_mode == "NONE") return 1.0;
+    if (cfg.les_damping_mode == "HARD_THRESHOLD") {
+        return (eps_f < cfg.eps_turb_thresh) ? 0.0 : 1.0;
+    }
+    const double den = std::max(1.0e-12, 1.0 - cfg.eps_min);
+    const double s = std::clamp((eps_f - cfg.eps_min) / den, 0.0, 1.0);
+    return std::pow(s, std::max(0.0, cfg.les_damping_exp));
+}
+
+/**
+ * @brief Facteur de réduction de la diffusivité moléculaire dans le biofilm poreux (tortuosité)
+ */
+inline double biofilm_diffusivity_factor(double b_val, double eps_f, const BiofilmConfig& cfg) {
+    if (!cfg.enabled || b_val <= 1.0e-15) return 1.0;
+    if (cfg.diffusivity_model == "CONSTANT_RATIO") {
+        return std::clamp(cfg.diffusivity_ratio, 0.0, 1.0);
+    }
+    const double e_eff = std::clamp(eps_f, cfg.eps_min, 1.0);
+    return std::pow(e_eff, 4.0 / 3.0);
 }
 
 } // namespace covof

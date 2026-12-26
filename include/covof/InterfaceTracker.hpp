@@ -73,12 +73,14 @@ public:
         svof_filter_width = cfg.svof_filter_width;
         sediment = cfg.sediment;
         turbulence = cfg.turbulence;
+        biofilm = cfg.biofilm;
         obstacles = cfg.obstacles;
         gy_turb = cfg.gy;
     }
 
     SedimentConfig sediment;
     TurbulenceConfig turbulence;
+    BiofilmConfig biofilm;
     std::vector<Obstacle> obstacles;
     double gy_turb = -9.81;
 
@@ -133,6 +135,16 @@ public:
      * @brief Calcule la viscosité dynamique turbulente sous-maille LES mu_t (Palier P4)
      */
     void update_turbulence_viscosity(const Mesh2D& mesh, FlowFields& fields);
+
+    /**
+     * @brief Initialise les champs de biomasse B, porosité eps_f et K^{-1} (Palier B1)
+     */
+    void init_biofilm_fields(const Mesh2D& mesh, FlowFields& fields) const;
+
+    /**
+     * @brief Met à jour eps_f et inv_K depuis B et synchronise les halos MPI (Palier B1)
+     */
+    void update_biofilm_porous_fields(const Mesh2D& mesh, FlowFields& fields) const;
 
     /**
      * @brief Calcule la normale, la courbure kappa et la force capillaire CSF équilibrée

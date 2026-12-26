@@ -230,6 +230,7 @@ void NavierStokesSolver::init(const Mesh2D& m, const Config& cfg) {
     solver_type = cfg.solver.type;
     sediment = cfg.sediment;
     turbulence = cfg.turbulence;
+    biofilm = cfg.biofilm;
     // Calcul et assignation numérique
     r_al = cfg.solver.r_al;
     adaptative_al = cfg.solver.adaptative_al;
@@ -583,14 +584,10 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
                 val += grad_p;
             }
 
-            // Traînée poreuse de Darcy-Brinkman pour obstacle perméable
-            if (has_obs && is_u_face_in_obstacle(i, j)) {
-                double perm = get_u_obstacle_perm(i, j);
-                if (perm > 1.0e-12) {
-                    double mu_u = 0.5 * (laminar_mu_cell(fields_old, mesh.cell_idx(i - 1, j)) +
-                                         laminar_mu_cell(fields_old, mesh.cell_idx(i, j)));
-                    val += (mu_u / perm) * dvol * tf.u[mesh.u_idx(i, j)];
-                }
+            // Traînée poreuse de Darcy-Brinkman unifiée (obstacle perméable + biofilm Kozeny-Carman)
+            const double brink_u = get_u_brinkman_coeff(fields_old, i, j, dvol);
+            if (brink_u > 0.0) {
+                val += brink_u * tf.u[mesh.u_idx(i, j)];
             }
 
             // Calcul et assignation numérique
@@ -721,14 +718,10 @@ void NavierStokesSolver::apply_system_matrix(const FlowFields& fields_old, doubl
                 val += grad_p;
             }
 
-            // Traînée poreuse de Darcy-Brinkman pour obstacle perméable
-            if (in_obs) {
-                double perm = get_v_obstacle_perm(i, j);
-                if (perm > 1.0e-12) {
-                    double mu_v = 0.5 * (laminar_mu_cell(fields_old, mesh.cell_idx(i, j - 1)) +
-                                         laminar_mu_cell(fields_old, mesh.cell_idx(i, j)));
-                    val += (mu_v / perm) * dvol * tf.v[mesh.v_idx(i, j)];
-                }
+            // Traînée poreuse de Darcy-Brinkman unifiée (obstacle perméable + biofilm Kozeny-Carman)
+            const double brink_v = get_v_brinkman_coeff(fields_old, i, j, dvol);
+            if (brink_v > 0.0) {
+                val += brink_v * tf.v[mesh.v_idx(i, j)];
             }
 
             // Calcul et assignation numérique
@@ -1227,11 +1220,9 @@ void NavierStokesSolver::compute_adaptative_r_al(FlowFields& fields, double dt) 
             double t_visc     = mu_M;
             double t_cap      = sigma_surf / u0;
             double t_brinkman = 0.0;
-            if (is_cell_in_obstacle(i, j)) {
-                double perm = get_cell_obstacle_perm(i, j);
-                if (perm > 1.0e-12) {
-                    t_brinkman = mu_M * (dvol / perm);
-                }
+            const double inv_k_cell = get_cell_brinkman_inv_perm(fields, i, j);
+            if (inv_k_cell > 0.0) {
+                t_brinkman = laminar_mu_cell(fields, c) * dvol * inv_k_cell;
             }
 
             double r_loc = k_aal * std::max({t_unsteady, t_inert, t_grav, t_press, t_visc, t_brinkman, t_cap});
@@ -1714,15 +1705,7 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
                 al_W = r_W * (dy / dx);
             }
 
-            double brink = 0.0;
-            if (is_u_face_in_obstacle(i, j)) {
-                double perm = get_u_obstacle_perm(i, j);
-                if (perm > 1.0e-12) {
-                    double mu_u = 0.5 * (laminar_mu_cell(fields, mesh.cell_idx(i - 1, j)) +
-                                         laminar_mu_cell(fields, mesh.cell_idx(i, j)));
-                    brink = (mu_u / perm) * dvol;
-                }
-            }
+            double brink = get_u_brinkman_coeff(fields, i, j, dvol);
 
             double newt = 0.0;
             if (use_conv && is_newton) {
@@ -1862,15 +1845,7 @@ void NavierStokesSolver::assemble_preconditioner_blocks(const FlowFields& fields
                 al_S = r_S * (dx / dy);
             }
 
-            double brink = 0.0;
-            if (is_v_face_in_obstacle(i, j)) {
-                double perm = get_v_obstacle_perm(i, j);
-                if (perm > 1.0e-12) {
-                    double mu_v = 0.5 * (laminar_mu_cell(fields, mesh.cell_idx(i, j - 1)) +
-                                         laminar_mu_cell(fields, mesh.cell_idx(i, j)));
-                    brink = (mu_v / perm) * dvol;
-                }
-            }
+            double brink = get_v_brinkman_coeff(fields, i, j, dvol);
 
             double newt = 0.0;
             if (use_conv && is_newton) {

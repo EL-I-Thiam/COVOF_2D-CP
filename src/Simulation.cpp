@@ -488,6 +488,9 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
 
     // 5. Initialisation du solveur Navier-Stokes et des préconditionneurs
     ns_solver.init(mesh, config);
+    if (config.biofilm.enabled && config.mode != "SCALAR_ROTATION") {
+        tracker.init_biofilm_fields(mesh, fields);
+    }
     ns_solver.assemble_preconditioner_blocks(fields, config.dt);
 
     // Calcul et assignation numérique
@@ -507,7 +510,7 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
         const auto& st = config.scalar_transport;
         fields.phi.assign(mesh.nx_ghost * mesh.ny_ghost, 0.0);
         std::vector<int> active_mask;
-        ScalarVsmSolver::compute_active_mask(mesh, fields, st, config.enable_two_phase, active_mask);
+        ScalarVsmSolver::compute_active_mask(mesh, fields, st, config.enable_two_phase, active_mask, &config.biofilm);
 
         auto phi_ic_fn = [&](double x, double y) -> double {
             if (st.ic_type == "BOX") {
@@ -560,7 +563,7 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
         fields.obstacle_bed_mass.assign(mesh.nx_ghost * mesh.ny_ghost, 0.0);
 
         std::vector<int> active_mask;
-        ScalarVsmSolver::compute_active_mask(mesh, fields, s_view, config.enable_two_phase, active_mask);
+        ScalarVsmSolver::compute_active_mask(mesh, fields, s_view, config.enable_two_phase, active_mask, &config.biofilm);
 
         auto sed_ic_fn = [&](double x, double y) -> double {
             if (sed.ic_type == "BOX") {
@@ -772,6 +775,9 @@ void Simulation::run() {
     if (config.sediment.enabled && config.sediment.write_diagnostics) {
         write_sediment_diagnostics(step, t, true);
     }
+    if (config.biofilm.enabled && config.biofilm.write_diagnostics) {
+        write_biofilm_diagnostics(step, t, true);
+    }
     vtk_writer.write_diagnostics(mesh, fields, step, t, config.dt);
 
     // Évaluation de la condition de contrôle
@@ -938,23 +944,23 @@ void Simulation::run() {
             tracker.update_physical_properties(mesh, fields, (!config.enable_two_phase) && config.enable_ssp_rk3_momentum);
         }
 
-        // 7.8 Transport scalaire générique / polluant couplé (Palier P2 + LES P4)
+        // 7.8 Transport scalaire générique / polluant couplé (Palier P2 + LES P4 + Biofilm B1)
         if (config.scalar_transport.enabled) {
             fields_stage_n.u = fields.u_old;
             fields_stage_n.v = fields.v_old;
             scalar_vsm_solver.step_coupled(mesh, config.vsm, config.scalar_transport, config.bc,
                                            config.enable_two_phase, fields_stage_n, fields, t, dt, fields.phi,
-                                           &config.turbulence);
+                                           &config.turbulence, nullptr, &config.biofilm);
         }
 
-        // 7.9 Transport sédimentaire actif avec vitesse de chute w_s et flux au lit (Palier P3 + LES P4)
+        // 7.9 Transport sédimentaire actif avec vitesse de chute w_s et flux au lit (Palier P3 + LES P4 + Biofilm B1)
         if (config.sediment.enabled) {
             fields_stage_n.u = fields.u_old;
             fields_stage_n.v = fields.v_old;
             sediment_vsm_solver.step_sediment(mesh, config.vsm, config.sediment, config.bc,
                                               config.enable_two_phase, config.gy,
                                               fields_stage_n, fields, t, dt, fields.S,
-                                              &config.turbulence);
+                                              &config.turbulence, &config.biofilm);
             if (!config.compressible &&
                 (config.sediment.buoyancy_mode == "FULL_DENSITY" || config.sediment.viscosity_model == "KRIEGER_DOUGHERTY")) {
                 tracker.update_physical_properties(mesh, fields);
@@ -1053,6 +1059,11 @@ void Simulation::run() {
             ((config.output.log_interval > 0 && step % config.output.log_interval == 0) ||
              t >= config.t_final - 1.0e-10 * (std::abs(config.t_final) + 1.0))) {
             write_sediment_diagnostics(step, t, false);
+        }
+        if (config.biofilm.enabled && config.biofilm.write_diagnostics &&
+            ((config.output.log_interval > 0 && step % config.output.log_interval == 0) ||
+             t >= config.t_final - 1.0e-10 * (std::abs(config.t_final) + 1.0))) {
+            write_biofilm_diagnostics(step, t, false);
         }
 
         // Export des fichiers VTK
@@ -2914,7 +2925,7 @@ void Simulation::write_scalar_plume_diagnostics(int step, double t, bool init_he
     if (!config.scalar_transport.enabled || fields.phi.empty()) return;
     const auto& st = config.scalar_transport;
     std::vector<int> active_mask;
-    ScalarVsmSolver::compute_active_mask(mesh, fields, st, config.enable_two_phase, active_mask);
+    ScalarVsmSolver::compute_active_mask(mesh, fields, st, config.enable_two_phase, active_mask, &config.biofilm);
 
     const double dvol = mesh.dx * mesh.dy;
     double loc_mass_w = 0.0, loc_leak_air = 0.0, loc_leak_sol = 0.0;
@@ -3005,7 +3016,7 @@ void Simulation::write_sediment_diagnostics(int step, double t, bool init_header
     const auto& sed = config.sediment;
     const ScalarTransportConfig s_view = ScalarVsmSolver::to_scalar_transport_config(sed);
     std::vector<int> active_mask;
-    ScalarVsmSolver::compute_active_mask(mesh, fields, s_view, config.enable_two_phase, active_mask);
+    ScalarVsmSolver::compute_active_mask(mesh, fields, s_view, config.enable_two_phase, active_mask, &config.biofilm);
 
     const double dx = mesh.dx;
     const double dy = mesh.dy;
@@ -3114,6 +3125,57 @@ void Simulation::write_sediment_diagnostics(int step, double t, bool init_header
                 << static_cast<long long>(std::llround(g_np));
             for (size_t s = 0; s < g_stn.size(); ++s) ofs << "," << g_stn[s];
             ofs << "\n";
+        }
+    }
+}
+
+void Simulation::write_biofilm_diagnostics(int step, double t, bool init_header) {
+    if (!config.biofilm.enabled || fields.B.empty() || fields.eps_f.empty()) return;
+    const double dvol = mesh.dx * mesh.dy;
+    double loc_biovol = 0.0, loc_mass_bio = 0.0;
+    double loc_eps_sum = 0.0, loc_inv_k_max = 0.0;
+    double loc_u_darcy_sum = 0.0, loc_bio_count = 0.0;
+
+    for (int j = 1; j <= mesh.ny_local; ++j) {
+        for (int i = 1; i <= mesh.nx_local; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            const double b_v = fields.B[idx];
+            if (b_v > 1.0e-9) {
+                const double e_v = fields.eps_f[idx];
+                const double ik = (!fields.inv_K.empty()) ? fields.inv_K[idx] : 0.0;
+                const double uc = 0.5 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
+                const double vc = 0.5 * (fields.v[mesh.v_idx(i, j)] + fields.v[mesh.v_idx(i, j + 1)]);
+                loc_biovol += (1.0 - e_v) * dvol;
+                loc_mass_bio += config.biofilm.rho_bio * (1.0 - e_v) * dvol;
+                loc_eps_sum += e_v;
+                loc_inv_k_max = std::max(loc_inv_k_max, ik);
+                loc_u_darcy_sum += std::hypot(uc, vc);
+                loc_bio_count += 1.0;
+            }
+        }
+    }
+
+    const double g_biovol    = MpiComm::global_sum(mesh, loc_biovol);
+    const double g_mb        = MpiComm::global_sum(mesh, loc_mass_bio);
+    const double g_eps_sum   = MpiComm::global_sum(mesh, loc_eps_sum);
+    const double g_inv_k_max = MpiComm::global_max(mesh, loc_inv_k_max);
+    const double g_ud_sum    = MpiComm::global_sum(mesh, loc_u_darcy_sum);
+    const double g_cnt       = MpiComm::global_sum(mesh, loc_bio_count);
+
+    const double eps_mean     = (g_cnt > 0.5) ? (g_eps_sum / g_cnt) : 1.0;
+    const double k_eff_min    = (g_inv_k_max > 1.0e-12) ? (1.0 / g_inv_k_max) : 0.0;
+    const double u_darcy_mean = (g_cnt > 0.5) ? (g_ud_sum / g_cnt) : 0.0;
+
+    if (mesh.rank == 0) {
+        std::string fn = config.output.output_dir + "/biofilm_diagnostics.csv";
+        std::ofstream ofs(fn, init_header ? std::ios::trunc : std::ios::app);
+        if (ofs.is_open()) {
+            if (init_header) {
+                ofs << "step,t,biovolume,mass_bio,eps_mean_bio,k_eff_min,u_darcy_mean\n";
+            }
+            ofs << std::scientific << std::setprecision(10)
+                << step << "," << t << "," << g_biovol << "," << g_mb << ","
+                << eps_mean << "," << k_eff_min << "," << u_darcy_mean << "\n";
         }
     }
 }

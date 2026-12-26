@@ -197,6 +197,36 @@ void VTKWriter::write_step(const Mesh2D& mesh, const FlowFields& fields, int ste
             }
             vtr << "        </DataArray>\n";
         }
+        if (!fields.eps_f.empty()) {
+            vtr << "        <DataArray type=\"Float64\" Name=\"Porosity\" format=\"ascii\">\n";
+            for (int j = 1; j <= mesh.ny_local; ++j) {
+                for (int i = 1; i <= mesh.nx_local; ++i) {
+                    vtr << fields.eps_f[mesh.cell_idx(i, j)] << " ";
+                }
+                vtr << "\n";
+            }
+            vtr << "        </DataArray>\n";
+        }
+        if (!fields.B.empty()) {
+            vtr << "        <DataArray type=\"Float64\" Name=\"Biomass_B\" format=\"ascii\">\n";
+            for (int j = 1; j <= mesh.ny_local; ++j) {
+                for (int i = 1; i <= mesh.nx_local; ++i) {
+                    vtr << fields.B[mesh.cell_idx(i, j)] << " ";
+                }
+                vtr << "\n";
+            }
+            vtr << "        </DataArray>\n";
+        }
+        if (!fields.inv_K.empty()) {
+            vtr << "        <DataArray type=\"Float64\" Name=\"InvPermeability\" format=\"ascii\">\n";
+            for (int j = 1; j <= mesh.ny_local; ++j) {
+                for (int i = 1; i <= mesh.nx_local; ++i) {
+                    vtr << fields.inv_K[mesh.cell_idx(i, j)] << " ";
+                }
+                vtr << "\n";
+            }
+            vtr << "        </DataArray>\n";
+        }
 
         // Champs analytiques optionnels (mode SCALAR_ROTATION)
         if (!fields.phi_exact.empty()) {
@@ -317,6 +347,15 @@ void VTKWriter::write_step(const Mesh2D& mesh, const FlowFields& fields, int ste
             }
             if (!fields.S.empty()) {
                 pvtr << "      <PDataArray type=\"Float64\" Name=\"Scalar_S\"/>\n";
+            }
+            if (!fields.eps_f.empty()) {
+                pvtr << "      <PDataArray type=\"Float64\" Name=\"Porosity\"/>\n";
+            }
+            if (!fields.B.empty()) {
+                pvtr << "      <PDataArray type=\"Float64\" Name=\"Biomass_B\"/>\n";
+            }
+            if (!fields.inv_K.empty()) {
+                pvtr << "      <PDataArray type=\"Float64\" Name=\"InvPermeability\"/>\n";
             }
             if (!fields.phi_exact.empty()) {
                 pvtr << "      <PDataArray type=\"Float64\" Name=\"Phi_exact\"/>\n";

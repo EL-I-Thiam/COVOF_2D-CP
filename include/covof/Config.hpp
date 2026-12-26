@@ -111,6 +111,9 @@ public:
     // Turbulence sous-maille LES et diffusivités turbulentes (Palier P4)
     TurbulenceConfig turbulence;
 
+    // Biofilm poreux Darcy-Brinkman-Stokes (Palier B1)
+    BiofilmConfig biofilm;
+
     /**
      * @brief Charge la configuration depuis un fichier JSON
      * @param filepath Chemin vers le fichier .json du cas test

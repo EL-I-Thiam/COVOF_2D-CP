@@ -96,6 +96,11 @@ public:
     std::vector<double> mu_t;               ///< Viscosité dynamique turbulente aux centres des mailles [Pa.s]
     std::vector<double> mu_t_node;          ///< Viscosité dynamique turbulente aux nœuds [Pa.s]
 
+    // Champs biofilm poreux Darcy-Brinkman-Stokes (Palier B1, alloués uniquement si biofilm.enabled)
+    std::vector<double> B;                  ///< Densité locale de biomasse attachée [kg/m^3]
+    std::vector<double> eps_f;              ///< Porosité fluide locale [-]
+    std::vector<double> inv_K;              ///< Perméabilité inverse locale K^{-1} [1/m^2]
+
     // Calcul et assignation numérique
     FlowFields() = default;
 

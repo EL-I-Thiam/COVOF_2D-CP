@@ -380,6 +380,141 @@ def _nikuradse_log_law_cfg(ks: float, t_final: float) -> Dict[str, Any]:
     }
 
 
+def _biofilm_pdb_cfg() -> Dict[str, Any]:
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R22_BIOFILM_PDB",
+        "mesh": {"nx": 16, "ny": 64, "lx": 2.0, "ly": 1.0},
+        "physics": {
+            "enable_two_phase": False,
+            "enable_convection": True,
+            "convective_scheme": "CENTERED",
+            "convective_linearization": "PICARD",
+            "gx": 1.0,
+            "gy": 0.0,
+            "fluid1": {"rho": 1.0, "mu": 1.0},
+        },
+        "biofilm": {
+            "enabled": True,
+            "perm_model": "KOZENY_CARMAN",
+            "K0_bio": 36.0e-3,
+            "rho_bio": 1040.0,
+            "eps_min": 0.10,
+            "les_damping_mode": "POROSITY_POWER",
+            "les_damping_exp": 2.0,
+            "diffusivity_model": "MILLINGTON_QUIRK",
+            "allow_scalar_inside": True,
+            "write_diagnostics": True,
+            "ic_type": "BOX",
+            "ic_eps0": 0.25,
+            "ic_x0": 0.0,
+            "ic_y0": 0.0,
+            "ic_x1": 2.0,
+            "ic_y1": 0.25,
+        },
+        "time": {"time_scheme": "GEAR", "dt": 0.04, "t_final": 4.0, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "PERIODIC"},
+            "right": {"type": "PERIODIC"},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0},
+            "top": {"type": "FREE_SLIP", "u": 0.0, "v": 0.0},
+        },
+        "solver": {
+            "type": "MONOLITHIC",
+            "preconditioner": "BLOCK_TRIANGULAR",
+            "linear_solver": "FGMRES",
+            "tol": 1e-10,
+            "max_iter": 200,
+            "gmres_restart": 30,
+        },
+        "output": {"vtk_interval": 100, "log_interval": 50, "write_csv_history": False},
+    }
+
+
+def _biofilm_smooth_vof_cfg() -> Dict[str, Any]:
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R22_BIOFILM_VOF_SMOOTH",
+        "mesh": {"nx": 32, "ny": 16, "lx": 1.0, "ly": 0.4},
+        "physics": {
+            "enable_two_phase": True,
+            "enable_convection": True,
+            "convective_scheme": "TVD_SUPERBEE",
+            "gx": 0.0,
+            "gy": -9.81,
+            "fluid1": {"rho": 1000.0, "mu": 0.001},
+            "fluid2": {"rho": 1.2, "mu": 1.8e-5},
+        },
+        "biofilm": {
+            "enabled": True,
+            "perm_model": "KOZENY_CARMAN",
+            "K0_bio": 36.0e-4,
+            "rho_bio": 1040.0,
+            "eps_min": 0.10,
+            "les_damping_mode": "POROSITY_POWER",
+            "les_damping_exp": 2.0,
+            "diffusivity_model": "MILLINGTON_QUIRK",
+            "allow_scalar_inside": True,
+            "write_diagnostics": True,
+            "ic_type": "SMOOTH_BOX",
+            "ic_eps0": 0.25,
+            "ic_x0": 0.0,
+            "ic_y0": 0.0,
+            "ic_x1": 1.0,
+            "ic_y1": 0.08,
+            "ic_smooth_delta": 0.025,
+        },
+        "vof": {
+            "reconstruction_method": "PLIC",
+            "advection_method": "WEYMOUTH_YUE",
+            "use_markers": True,
+            "marker_advection_scheme": "CVI_RK2",
+        },
+        "initial_condition": {
+            "type": "DAM_BREAK",
+            "box_x0": 0.0,
+            "box_y0": 0.0,
+            "box_x1": 1.0,
+            "box_y1": 0.28,
+            "u": 0.25,
+            "v": 0.0,
+        },
+        "time": {"time_scheme": "EULER", "dt": 0.005, "t_final": 0.08, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "DIRICHLET", "u": 0.25, "v": 0.0, "water_height": 0.28, "phi_type": "DIRICHLET", "phi": 0.0},
+            "right": {"type": "NEUMANN", "u": 0.0, "v": 0.0, "phi_type": "NEUMANN"},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0, "phi_type": "NEUMANN"},
+            "top": {"type": "FREE_SLIP", "u": 0.0, "v": 0.0, "phi_type": "NEUMANN"},
+        },
+        "scalar_transport": {
+            "enabled": True,
+            "scheme": "VSM_CVI",
+            "diffusivity": 1.0e-4,
+            "phase_confined": True,
+            "water_threshold": 0.5,
+            "mask_obstacles": True,
+            "drop_outflow_particles": True,
+            "write_diagnostics": True,
+            "ic_type": "DISK",
+            "ic_xc": 0.35,
+            "ic_yc": 0.08,
+            "ic_radius": 0.06,
+            "ic_value": 1.0,
+        },
+        "vsm": {"enabled": True, "ppdpc": 4, "reseeding_mode": "SUBQUADRANT_2X2", "max_per_quadrant": 8, "write_particles_vtk": False},
+        "turbulence": {"enabled": True, "model": "WALE", "C_w": 0.325, "Sc_t_phi": 0.7, "two_phase_water_only": True},
+        "solver": {
+            "type": "MONOLITHIC",
+            "preconditioner": "BLOCK_TRIANGULAR",
+            "linear_solver": "FGMRES",
+            "tol": 1e-8,
+            "max_iter": 150,
+            "gmres_restart": 30,
+        },
+        "output": {"vtk_interval": 16, "log_interval": 8, "write_csv_history": False},
+    }
+
+
 def build_regression_cases() -> List[Dict[str, Any]]:
     """Construit le catalogue complet des cas de régression."""
     cases: List[Dict[str, Any]] = [
@@ -813,6 +948,24 @@ def build_regression_cases() -> List[Dict[str, Any]]:
             "check": "nikuradse_log_law",
             "thresholds": {"max_tau_rel_err": 1.0e-3},
             "parity_metric": "ks_rough02_mpi4_u1",
+        },
+        {
+            "id": "R22_biofilm_dbs_kozeny_carman",
+            "group": "G3_VSM_Sediment_LES",
+            "title": "Biofilm poreux Darcy-Brinkman-Stokes Palier B1 (Kozeny-Carman analytique + SMOOTH_BOX VOF/WALE/VSM_CVI, MPI np=4)",
+            "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B1.md",
+            "methods": ["BIOFILM_DBS", "KOZENY_CARMAN", "SMOOTH_BOX", "MILLINGTON_QUIRK", "POROSITY_POWER", "VOF_CVI", "VSM_CVI", "MPI_NP4"],
+            "tier": "quick",
+            "kind": "multi_sim",
+            "subruns": [
+                ("pdb_kc_mpi4", _biofilm_pdb_cfg(), 4),
+                ("vof_smooth_vsm_cvi", _biofilm_smooth_vof_cfg(), 4),
+            ],
+            "engines": ["cpp", "fortran"],
+            "np": 4,
+            "check": "biofilm_dbs_b1",
+            "thresholds": {"max_pdb_l2": 0.015, "max_air_leak": 1.0e-10, "min_phi_bio": 1.0e-4},
+            "parity_metric": "pdb_kc_u_mean",
         },
 
         # --- GROUPE 4 : Compressible All-Mach (spécifications Run_CASES/validation_cas_8 & 9) ---
