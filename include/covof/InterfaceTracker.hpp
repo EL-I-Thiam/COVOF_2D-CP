@@ -28,6 +28,17 @@ public:
     double visc_e = 0.01;
     // Déclaration de variable typée
     double visc_mu0 = 1.85e-5;
+    double hb_K = 1.0e-3;
+    double hb_n = 1.0;
+    double hb_tau_y = 0.0;
+    double hb_m_reg = 200.0;
+    double hb_gamma_min = 1.0e-6;
+    double hb_mu_max = 100.0;
+    double cy_mu0 = 1.0;
+    double cy_mu_inf = 1.0e-3;
+    double cy_lambda = 1.0;
+    double cy_n = 0.5;
+    double cy_a = 2.0;
 
     // Configuration VOF avancée (SLIC, PLIC, LVIRA, ELVIRA, CIAM, Weymouth & Yue, limiteurs)
     VofConfig vof_cfg;
@@ -63,6 +74,17 @@ public:
         visc_e = cfg.visc_e;
         // Calcul et assignation numérique
         visc_mu0 = cfg.visc_mu0;
+        hb_K = cfg.hb_K;
+        hb_n = cfg.hb_n;
+        hb_tau_y = cfg.hb_tau_y;
+        hb_m_reg = cfg.hb_m_reg;
+        hb_gamma_min = cfg.hb_gamma_min;
+        hb_mu_max = cfg.hb_mu_max;
+        cy_mu0 = cfg.cy_mu0;
+        cy_mu_inf = cfg.cy_mu_inf;
+        cy_lambda = cfg.cy_lambda;
+        cy_n = cfg.cy_n;
+        cy_a = cfg.cy_a;
         // Options VOF
         vof_cfg = cfg.vof;
         compressible = cfg.compressible;

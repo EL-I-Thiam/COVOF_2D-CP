@@ -666,6 +666,122 @@ def _biofilm_bump_growth_cfg() -> Dict[str, Any]:
     }
 
 
+def _rheology_hb_poiseuille_cfg() -> Dict[str, Any]:
+    """Poiseuille analytique Herschel-Bulkley Papanastasiou (rhéofluidifiant n=0.75, tau_y=0.15)."""
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R24_POISEUILLE_HB",
+        "mesh": {"nx": 12, "ny": 48, "lx": 0.5, "ly": 1.0},
+        "physics": {
+            "enable_two_phase": False,
+            "enable_convection": False,
+            "gx": 1.0,
+            "gy": 0.0,
+            "viscosity_model": "HERSCHEL_BULKLEY",
+            "hb_K": 0.20,
+            "hb_n": 0.75,
+            "hb_tau_y": 0.15,
+            "hb_m_reg": 400.0,
+            "hb_gamma_min": 1.0e-5,
+            "hb_mu_max": 200.0,
+            "fluid1": {"rho": 1.0, "mu": 0.20},
+        },
+        "time": {"time_scheme": "EULER", "dt": 0.05, "t_final": 8.0, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "PERIODIC"},
+            "right": {"type": "PERIODIC"},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0},
+            "top": {"type": "DIRICHLET", "u": 0.0, "v": 0.0},
+        },
+        "solver": {
+            "type": "MONOLITHIC",
+            "preconditioner": "BLOCK_TRIANGULAR",
+            "linear_solver": "FGMRES",
+            "tol": 1e-10,
+            "max_iter": 300,
+            "gmres_restart": 60,
+        },
+        "output": {"vtk_interval": 160, "log_interval": 80, "write_csv_history": False},
+    }
+
+
+def _biofilm_slough_vm_cfg() -> Dict[str, Any]:
+    """Biofilm EPS Herschel-Bulkley + rupture cohésive de von Mises -> Scalar_S."""
+    return {
+        "mode": "NAVIER_STOKES",
+        "test_case": "R24_BIOFILM_SLOUGH_VM",
+        "mesh": {"nx": 24, "ny": 16, "lx": 1.0, "ly": 0.4},
+        "physics": {
+            "enable_two_phase": False,
+            "enable_convection": True,
+            "convective_scheme": "TVD_SUPERBEE",
+            "gx": 0.0,
+            "gy": 0.0,
+            "fluid1": {"rho": 1000.0, "mu": 1.0e-3},
+        },
+        "obstacles": [
+            {"type": "BOX", "x0": 0.35, "y0": 0.0, "x1": 0.55, "y1": 0.08, "permeability": 1.0e-14}
+        ],
+        "biofilm": {
+            "enabled": True,
+            "perm_model": "KOZENY_CARMAN",
+            "K0_bio": 36.0e-4,
+            "rho_bio": 1040.0,
+            "eps_min": 0.10,
+            "les_damping_mode": "POROSITY_POWER",
+            "les_damping_exp": 2.0,
+            "ic_type": "CONFORMAL_BED",
+            "ic_eps0": 0.20,
+            "ic_layer_thickness": 0.06,
+            "reaction_enabled": False,
+            "growth_enabled": True,
+            "mu_max": 0.0,
+            "kd": 0.0,
+            "k_det": 0.0,
+            "couple_detachment_to_sediment": True,
+            "time_accel": 10.0,
+            "update_interval": 1,
+            "rheology_model": "HERSCHEL_BULKLEY",
+            "eps_hb_K": 0.20,
+            "eps_hb_n": 0.70,
+            "eps_hb_tau_y": 0.10,
+            "eps_hb_m_reg": 200.0,
+            "eps_hb_gamma_min": 1.0e-5,
+            "eps_hb_mu_max": 10.0,
+            "sigma_vm_crit": 0.40,
+            "k_slough": 0.50,
+        },
+        "sediment": {
+            "enabled": True,
+            "scheme": "EULERIAN_TVD",
+            "buoyancy_mode": "NONE",
+            "w_s0": 0.0,
+            "diffusivity": 1.0e-5,
+            "bed_flux_enabled": False,
+            "ic_type": "ZERO",
+            "write_diagnostics": True,
+        },
+        "turbulence": {"enabled": True, "model": "WALE", "C_w": 0.325},
+        "initial_condition": {"type": "UNIFORM", "u": 0.35, "v": 0.0},
+        "time": {"time_scheme": "EULER", "dt": 0.005, "t_final": 0.15, "adaptive_dt": False},
+        "boundary_conditions": {
+            "left": {"type": "DIRICHLET", "u": 0.35, "v": 0.0, "S_type": "DIRICHLET", "S": 0.0},
+            "right": {"type": "NEUMANN", "u": 0.0, "v": 0.0, "S_type": "NEUMANN"},
+            "bottom": {"type": "DIRICHLET", "u": 0.0, "v": 0.0, "S_type": "NEUMANN"},
+            "top": {"type": "FREE_SLIP", "u": 0.0, "v": 0.0, "S_type": "NEUMANN"},
+        },
+        "solver": {
+            "type": "MONOLITHIC",
+            "preconditioner": "BLOCK_TRIANGULAR",
+            "linear_solver": "FGMRES",
+            "tol": 1e-9,
+            "max_iter": 150,
+            "gmres_restart": 30,
+        },
+        "output": {"vtk_interval": 30, "log_interval": 15, "write_csv_history": False},
+    }
+
+
 def build_regression_cases() -> List[Dict[str, Any]]:
     """Construit le catalogue complet des cas de régression."""
     cases: List[Dict[str, Any]] = [
@@ -1135,6 +1251,24 @@ def build_regression_cases() -> List[Dict[str, Any]]:
             "check": "biofilm_monod_b2",
             "thresholds": {"max_thiele_l2": 0.005, "max_b_ratio": 1.0 + 1e-11, "min_growth_ratio": 1.05},
             "parity_metric": "bump_biovolume",
+        },
+        {
+            "id": "R24_rheology_hb_von_mises_sloughing",
+            "group": "G3_VSM_Sediment_LES",
+            "title": "Rhéologie Herschel-Bulkley analytique & sloughing cohésif de von Mises (Palier B3, MPI np=4)",
+            "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B3.md",
+            "methods": ["HERSCHEL_BULKLEY", "PAPANASTASIOU", "EPS_RHEOLOGY", "VON_MISES_SLOUGHING", "MPI_NP4"],
+            "tier": "quick",
+            "kind": "multi_sim",
+            "subruns": [
+                ("poiseuille_hb_mpi4", _rheology_hb_poiseuille_cfg(), 4),
+                ("biofilm_slough_vm_mpi4", _biofilm_slough_vm_cfg(), 4),
+            ],
+            "engines": ["cpp", "fortran"],
+            "np": 4,
+            "check": "rheology_von_mises_b3",
+            "thresholds": {"max_hb_l2": 0.015, "min_mu_bio": 0.10, "min_slough_S": 0.05},
+            "parity_metric": "slough_biovolume",
         },
 
         # --- GROUPE 4 : Compressible All-Mach (spécifications Run_CASES/validation_cas_8 & 9) ---

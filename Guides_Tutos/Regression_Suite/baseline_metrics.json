@@ -478,6 +478,22 @@
         "bump_biovolume": 0.067812281404,
         "bump_max_S": 0.00799660911
       }
+    },
+    "R24_rheology_hb_von_mises_sloughing": {
+      "cpp": {
+        "hb_l2_err": 0.0034370469837420284,
+        "hb_mu_max": 59.58441031844537,
+        "slough_biovolume": 0.016941847453,
+        "slough_max_vm": 2.6455113904,
+        "slough_max_S": 0.796886792924483
+      },
+      "fortran": {
+        "hb_l2_err": 0.0034370469046317922,
+        "hb_mu_max": 59.5844103,
+        "slough_biovolume": 0.016941847453,
+        "slough_max_vm": 2.6455113904,
+        "slough_max_S": 0.796886793
+      }
     }
   }
 }

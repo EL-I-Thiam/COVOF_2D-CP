@@ -842,6 +842,42 @@ def evaluate_single(case: Dict[str, Any], engine: str, timeout_s: int) -> Tuple[
                     metrics["bump_max_S"] = max_S
                     notes.append(f"bump:x{growth_ratio:.2f},Bmax={max_b_ratio:.6f},Smax={max_S:.2e}")
 
+        elif check_kind == "rheology_von_mises_b3":
+            for sn, (scfg, out_dir, _, _, _) in sub_outputs.items():
+                tag = f"{cid}__{sn}"
+                _, yc, f1 = assemble_vtr_step(out_dir, tag, -1)
+                check_array_finite(f1)
+                if sn == "poiseuille_hb_mpi4":
+                    H = 0.5
+                    G = 1.0
+                    k_hb, n_hb, tau_y = 0.20, 0.75, 0.15
+                    z0 = tau_y / G
+                    pref = (n_hb / (n_hb + 1.0)) * ((G / k_hb) ** (1.0 / n_hb))
+                    p = (n_hb + 1.0) / n_hb
+                    u_ex = pref * (((H - z0) ** p) - (np.maximum(0.0, np.abs(yc - H) - z0) ** p))
+                    u_prof = np.mean(f1["Velocity_X"], axis=1)
+                    l2_err = float(np.linalg.norm(u_prof - u_ex) / np.linalg.norm(u_ex))
+                    mu_min, mu_max = float(np.min(f1["Viscosity"])), float(np.max(f1["Viscosity"]))
+                    assert l2_err <= thr["max_hb_l2"], f"poiseuille_hb_mpi4 L2={l2_err:.3e}"
+                    assert mu_max > 10.0 * mu_min, f"plug viscosity manquante: [{mu_min:.3f}, {mu_max:.3f}]"
+                    metrics["hb_l2_err"] = l2_err
+                    metrics["hb_mu_max"] = mu_max
+                    notes.append(f"hb:L2={l2_err:.2e}")
+                elif sn == "biofilm_slough_vm_mpi4":
+                    row_b = read_last_csv_row(out_dir / "biofilm_diagnostics.csv")
+                    assert row_b, "biofilm_diagnostics.csv manquant"
+                    slough_step = float(row_b["sloughed_mass_step"])
+                    max_vm = float(row_b["max_sigma_vm"])
+                    max_S = float(np.max(f1["Scalar_S"]))
+                    mu_bio = float(np.max(f1["Viscosity"][f1["Biomass_B"] > 1e-6]))
+                    assert max_vm > 0.40 and slough_step > 0.0, f"sloughing inactif: vm={max_vm:.3f}, sl={slough_step:.3e}"
+                    assert max_S >= thr["min_slough_S"], f"max_S={max_S:.3e}"
+                    assert mu_bio >= thr["min_mu_bio"], f"mu_bio={mu_bio:.3e}"
+                    metrics["slough_biovolume"] = float(row_b["biovolume"])
+                    metrics["slough_max_vm"] = max_vm
+                    metrics["slough_max_S"] = max_S
+                    notes.append(f"slough:vm={max_vm:.2f},Smax={max_S:.2e}")
+
     except AssertionError as exc:
         return False, total_time, metrics, str(exc)
 

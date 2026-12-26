@@ -703,7 +703,8 @@ int DirectSolver::solve(const NavierStokesSolver& op, const PreconditionerBase& 
     // Le cache n'est autorisé QUE pour un système stationnaire/linéaire à matrice strictement constante
     bool can_use_cache = (!op.enable_two_phase) && (!op.enable_convection) &&
                          (!op.compressible) && (!op.enable_energy) &&
-                         (op.viscosity_model == "CONSTANT");
+                         (op.viscosity_model == "CONSTANT") &&
+                         (!op.biofilm.enabled || op.biofilm.rheology_model == "NONE");
 
     if (op.mesh.num_procs > 1 && op.mesh.rank == 0) {
         static bool warned_mpi = false;

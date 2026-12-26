@@ -476,7 +476,69 @@ struct BiofilmConfig {
     double time_accel = 1.0;                        ///< Facteur d'accélération temporelle multi-échelle [-]
     int update_interval = 1;                        ///< Période en pas hydrodynamiques pour mise à jour B
     int fct_max_passes = 256;                       ///< Passes max redistribution FCT 1/8 (B <= B_max)
+
+    // Extensions Palier B3 : rhéologie non-newtonienne EPS & sloughing cohésif de von Mises
+    std::string rheology_model = "NONE";            ///< "NONE" | "HERSCHEL_BULKLEY" | "CARREAU_YASUDA"
+    double eps_hb_K = 1.0;                          ///< Consistance Herschel-Bulkley EPS [Pa.s^n]
+    double eps_hb_n = 1.0;                          ///< Indice d'écoulement Herschel-Bulkley EPS [-]
+    double eps_hb_tau_y = 0.0;                      ///< Contrainte seuil EPS [Pa]
+    double eps_hb_m_reg = 200.0;                    ///< Paramètre de régularisation Papanastasiou [s]
+    double eps_hb_gamma_min = 1.0e-6;               ///< Borne inférieure taux de cisaillement [1/s]
+    double eps_hb_mu_max = 50.0;                    ///< Viscosité plafond EPS [Pa.s]
+    double eps_cy_mu0 = 10.0;                       ///< Viscosité plateau nul Carreau-Yasuda EPS [Pa.s]
+    double eps_cy_mu_inf = 1.0e-3;                  ///< Viscosité plateau infini Carreau-Yasuda EPS [Pa.s]
+    double eps_cy_lambda = 1.0;                     ///< Temps de relaxation Carreau-Yasuda EPS [s]
+    double eps_cy_n = 0.5;                          ///< Exposant Carreau-Yasuda EPS [-]
+    double eps_cy_a = 2.0;                          ///< Paramètre Yasuda a [-]
+    double sigma_vm_crit = 0.0;                     ///< Contrainte équivalente critique de von Mises (<=0 => désactivée) [Pa]
+    double k_slough = 0.0;                          ///< Taux volumique de sloughing cohésif [1/s]
 };
+
+/**
+ * @brief Viscosité apparente de Herschel-Bulkley régularisée à la Papanastasiou [Pa.s]
+ */
+inline double eval_herschel_bulkley_mu(double gamma_dot, double k_cons, double n_idx, double tau_y,
+                                       double m_reg, double gamma_min, double mu_max) {
+    const double gd = std::max(0.0, gamma_dot);
+    const double gd_eff = std::max(gd, std::max(1.0e-12, gamma_min));
+    const double visc_pl = std::max(0.0, k_cons) * std::pow(gd_eff, n_idx - 1.0);
+    double visc_yield = 0.0;
+    if (tau_y > 0.0) {
+        const double m = std::max(0.0, m_reg);
+        const double mg = m * gd;
+        const double reg_factor = (mg < 1.0e-6) ? (m * (1.0 - 0.5 * mg)) : ((1.0 - std::exp(-mg)) / gd);
+        visc_yield = tau_y * reg_factor;
+    }
+    const double cap = (mu_max > 0.0) ? mu_max : 1.0e12;
+    return std::min(cap, visc_pl + visc_yield);
+}
+
+/**
+ * @brief Viscosité apparente de Carreau-Yasuda [Pa.s]
+ */
+inline double eval_carreau_yasuda_mu(double gamma_dot, double mu0, double mu_inf,
+                                     double lambda, double n_idx, double a_exp) {
+    const double gd = std::max(0.0, gamma_dot);
+    const double a = std::max(1.0e-6, a_exp);
+    const double lg = std::max(0.0, lambda) * gd;
+    const double base = 1.0 + std::pow(lg, a);
+    return mu_inf + (mu0 - mu_inf) * std::pow(base, (n_idx - 1.0) / a);
+}
+
+/**
+ * @brief Contrainte déviatorique équivalente de von Mises en déformation plane 2D [Pa]
+ */
+inline double eval_von_mises_stress_2d(double mu_eff, double g11, double g22, double g12, double g21) {
+    const double mu = std::max(0.0, mu_eff);
+    const double tau11 = 2.0 * mu * g11;
+    const double tau22 = 2.0 * mu * g22;
+    const double tau12 = mu * (g12 + g21);
+    const double tr_third = (tau11 + tau22) / 3.0;
+    const double d11 = tau11 - tr_third;
+    const double d22 = tau22 - tr_third;
+    const double d33 = -tr_third;
+    return std::sqrt(1.5 * (d11 * d11 + d22 * d22 + d33 * d33 + 2.0 * tau12 * tau12));
+}
 
 /**
  * @brief Coefficient linéaire implicite du puits réactif de Monod / premier ordre sur Phi [1/s]

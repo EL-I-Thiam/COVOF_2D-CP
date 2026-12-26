@@ -379,11 +379,106 @@ void InterfaceTracker::smooth_svof_helmholtz(const Mesh2D& mesh, FlowFields& fie
     MpiComm::sync_cell_scalar(mesh, fields.C_s);
 }
 
+namespace {
+inline void compute_cell_vel_grad(const Mesh2D& mesh, const FlowFields& fields,
+                                  int i, int j, double dx, double dy,
+                                  double& g11, double& g22, double& g12, double& g21,
+                                  double& s_ij_sq, double& s_mag) {
+    g11 = (fields.u[mesh.u_idx(i + 1, j)] - fields.u[mesh.u_idx(i, j)]) / dx;
+    g22 = (fields.v[mesh.v_idx(i, j + 1)] - fields.v[mesh.v_idx(i, j)]) / dy;
+    double g12_sum = 0.0, g21_sum = 0.0;
+    for (int dj = 0; dj <= 1; ++dj) {
+        for (int di = 0; di <= 1; ++di) {
+            const int in = i + di;
+            const int jn = j + dj;
+            g12_sum += (fields.u[mesh.u_idx(in, jn)] - fields.u[mesh.u_idx(in, jn - 1)]) / dy;
+            g21_sum += (fields.v[mesh.v_idx(in, jn)] - fields.v[mesh.v_idx(in - 1, jn)]) / dx;
+        }
+    }
+    g12 = 0.25 * g12_sum;
+    g21 = 0.25 * g21_sum;
+    const double s12 = 0.5 * (g12 + g21);
+    s_ij_sq = g11 * g11 + g22 * g22 + 2.0 * s12 * s12;
+    s_mag = std::sqrt(2.0 * s_ij_sq);
+}
+
+inline void sync_and_extrap_cell_mu(const Mesh2D& mesh, std::vector<double>& mu) {
+    const int nx = mesh.nx_local;
+    const int ny = mesh.ny_local;
+    MpiComm::sync_cell_scalar(mesh, mu);
+    if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) mu[mesh.cell_idx(0, j)]      = mu[mesh.cell_idx(1, j)];
+    if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) mu[mesh.cell_idx(nx + 1, j)] = mu[mesh.cell_idx(nx, j)];
+    if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) mu[mesh.cell_idx(i, 0)]      = mu[mesh.cell_idx(i, 1)];
+    if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) mu[mesh.cell_idx(i, ny + 1)] = mu[mesh.cell_idx(i, ny)];
+}
+
+inline void compute_harmonic_mu_nodes(const Mesh2D& mesh, FlowFields& fields) {
+    const int nx = mesh.nx_local;
+    const int ny = mesh.ny_local;
+    for (int j = 1; j <= ny + 1; ++j) {
+        for (int i = 1; i <= nx + 1; ++i) {
+            const double m_SW = fields.mu[mesh.cell_idx(i - 1, j - 1)];
+            const double m_SE = fields.mu[mesh.cell_idx(i, j - 1)];
+            const double m_NW = fields.mu[mesh.cell_idx(i - 1, j)];
+            const double m_NE = fields.mu[mesh.cell_idx(i, j)];
+            const int n_idx = mesh.node_idx(i, j);
+            if (m_SW <= 1.0e-30 || m_SE <= 1.0e-30 || m_NW <= 1.0e-30 || m_NE <= 1.0e-30) {
+                fields.mu_node[n_idx] = 0.25 * (m_SW + m_SE + m_NW + m_NE);
+            } else {
+                fields.mu_node[n_idx] = 4.0 / (1.0 / m_SW + 1.0 / m_SE + 1.0 / m_NW + 1.0 / m_NE);
+            }
+        }
+    }
+}
+} // namespace
+
 void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields& fields, bool skip_rho_update) {
     // Déclaration de variable typée
     int nx = mesh.nx_local;
     // Déclaration de variable typée
     int ny = mesh.ny_local;
+
+    const bool has_phys_rheo = (viscosity_model == "HERSCHEL_BULKLEY" || viscosity_model == "CARREAU_YASUDA");
+    const bool has_bio_rheo  = (biofilm.enabled && biofilm.rheology_model != "NONE" && !fields.B.empty());
+    if (has_phys_rheo || has_bio_rheo) {
+        MpiComm::sync_u(mesh, fields.u);
+        MpiComm::sync_v(mesh, fields.v);
+        MpiComm::apply_boundary_conditions(mesh, bc, fields, false);
+        if (has_bio_rheo) MpiComm::sync_cell_scalar(mesh, fields.B);
+    }
+    const double dx = mesh.dx;
+    const double dy = mesh.dy;
+    const double b_max_ref = std::max(1.0e-12, biofilm.rho_bio * std::max(0.0, 1.0 - biofilm.eps_min));
+    auto eval_fluid_rheo = [&](int i, int j, double base_mu) -> double {
+        const int ii = std::clamp(i, 1, nx);
+        const int jj = std::clamp(j, 1, ny);
+        double g11 = 0.0, g22 = 0.0, g12 = 0.0, g21 = 0.0, s_ij_sq = 0.0, s_mag = 0.0;
+        if (has_phys_rheo || has_bio_rheo) {
+            compute_cell_vel_grad(mesh, fields, ii, jj, dx, dy, g11, g22, g12, g21, s_ij_sq, s_mag);
+        }
+        double mu_val = base_mu;
+        if (viscosity_model == "HERSCHEL_BULKLEY") {
+            mu_val = eval_herschel_bulkley_mu(s_mag, hb_K, hb_n, hb_tau_y, hb_m_reg, hb_gamma_min, hb_mu_max);
+        } else if (viscosity_model == "CARREAU_YASUDA") {
+            mu_val = eval_carreau_yasuda_mu(s_mag, cy_mu0, cy_mu_inf, cy_lambda, cy_n, cy_a);
+        }
+        if (has_bio_rheo) {
+            const double b_v = fields.B[mesh.cell_idx(ii, jj)];
+            if (b_v > 1.0e-15) {
+                const double omega_b = std::clamp(b_v / b_max_ref, 0.0, 1.0);
+                double mu_eps = mu_val;
+                if (biofilm.rheology_model == "HERSCHEL_BULKLEY") {
+                    mu_eps = eval_herschel_bulkley_mu(s_mag, biofilm.eps_hb_K, biofilm.eps_hb_n, biofilm.eps_hb_tau_y,
+                                                      biofilm.eps_hb_m_reg, biofilm.eps_hb_gamma_min, biofilm.eps_hb_mu_max);
+                } else if (biofilm.rheology_model == "CARREAU_YASUDA") {
+                    mu_eps = eval_carreau_yasuda_mu(s_mag, biofilm.eps_cy_mu0, biofilm.eps_cy_mu_inf,
+                                                    biofilm.eps_cy_lambda, biofilm.eps_cy_n, biofilm.eps_cy_a);
+                }
+                mu_val = (1.0 - omega_b) * mu_val + omega_b * mu_eps;
+            }
+        }
+        return mu_val;
+    };
 
     // Pour un écoulement monophasique, propriétés uniformes (ou EOS / mélange sédimentaire FULL_DENSITY)
     if (!enable_two_phase) {
@@ -508,6 +603,14 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
                     fields.mu_node[mesh.node_idx(i, j)] = mu_node_val;
                 }
             }
+        } else if (has_phys_rheo || has_bio_rheo) {
+            for (int j = 1; j <= ny; ++j) {
+                for (int i = 1; i <= nx; ++i) {
+                    fields.mu[mesh.cell_idx(i, j)] = eval_fluid_rheo(i, j, fluid1.mu);
+                }
+            }
+            sync_and_extrap_cell_mu(mesh, fields.mu);
+            compute_harmonic_mu_nodes(mesh, fields);
         } else {
             std::fill(fields.mu.begin(), fields.mu.end(), fluid1.mu);
             std::fill(fields.mu_node.begin(), fields.mu_node.end(), fluid1.mu);
@@ -524,35 +627,15 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
                     fields.mu[idx] *= kd_fac;
                 }
             }
-            MpiComm::sync_cell_scalar(mesh, fields.mu);
-            if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) fields.mu[mesh.cell_idx(0, j)]      = fields.mu[mesh.cell_idx(1, j)];
-            if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) fields.mu[mesh.cell_idx(nx + 1, j)] = fields.mu[mesh.cell_idx(nx, j)];
-            if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) fields.mu[mesh.cell_idx(i, 0)]      = fields.mu[mesh.cell_idx(i, 1)];
-            if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) fields.mu[mesh.cell_idx(i, ny + 1)] = fields.mu[mesh.cell_idx(i, ny)];
-            for (int j = 1; j <= ny + 1; ++j) {
-                for (int i = 1; i <= nx + 1; ++i) {
-                    double m_SW = fields.mu[mesh.cell_idx(i - 1, j - 1)];
-                    double m_SE = fields.mu[mesh.cell_idx(i, j - 1)];
-                    double m_NW = fields.mu[mesh.cell_idx(i - 1, j)];
-                    double m_NE = fields.mu[mesh.cell_idx(i, j)];
-                    fields.mu_node[mesh.node_idx(i, j)] = 4.0 / (1.0 / m_SW + 1.0 / m_SE + 1.0 / m_NW + 1.0 / m_NE);
-                }
-            }
+            sync_and_extrap_cell_mu(mesh, fields.mu);
+            compute_harmonic_mu_nodes(mesh, fields);
         }
         // Contribution turbulente LES mu_eff = mu_lam + mu_t (Palier P4)
         if (turbulence.enabled && !fields.mu_t.empty()) {
             for (size_t k = 0; k < fields.mu.size(); ++k) {
                 fields.mu[k] += fields.mu_t[k];
             }
-            for (int j = 1; j <= ny + 1; ++j) {
-                for (int i = 1; i <= nx + 1; ++i) {
-                    double m_SW = fields.mu[mesh.cell_idx(i - 1, j - 1)];
-                    double m_SE = fields.mu[mesh.cell_idx(i, j - 1)];
-                    double m_NW = fields.mu[mesh.cell_idx(i - 1, j)];
-                    double m_NE = fields.mu[mesh.cell_idx(i, j)];
-                    fields.mu_node[mesh.node_idx(i, j)] = 4.0 / (1.0 / m_SW + 1.0 / m_SE + 1.0 / m_NW + 1.0 / m_NE);
-                }
-            }
+            compute_harmonic_mu_nodes(mesh, fields);
         }
         // Retour de fonction
         return;
@@ -627,7 +710,7 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
             // Déclaration de variable typée
             double c = std::clamp(c_src[idx], 0.0, 1.0);
             double rho1_eff = use_sed_rho ? (fluid1.rho * (1.0 + b_s_mix * std::max(0.0, fields.S[idx]))) : fluid1.rho;
-            double mu1_eff  = fluid1.mu;
+            double mu1_eff  = (has_phys_rheo || has_bio_rheo) ? eval_fluid_rheo(i, j, fluid1.mu) : fluid1.mu;
             if (use_sed_mu) {
                 double s_loc = std::min(std::max(0.0, fields.S[idx]), 0.95 * smax_mix);
                 mu1_eff = fluid1.mu * std::pow(std::max(0.05, 1.0 - s_loc / smax_mix), -2.5 * smax_mix);
@@ -713,7 +796,7 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
         for (int i = 1; i <= nx + 1; ++i) {
             // Déclaration de variable typée
             int n_idx = mesh.node_idx(i, j);
-            if (enable_svof_smoothing) {
+            if (enable_svof_smoothing && !has_phys_rheo && !has_bio_rheo && !use_sed_mu) {
                 // Éq. 8-9 Fluids 2021 : interpolation nodale de C_s et viscosité harmonique de cisaillement
                 double c_node = 0.25 * (c_src[mesh.cell_idx(i - 1, j - 1)] +
                                         c_src[mesh.cell_idx(i, j - 1)] +
@@ -740,30 +823,6 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
         }
     }
 }
-
-namespace {
-inline void compute_cell_vel_grad(const Mesh2D& mesh, const FlowFields& fields,
-                                  int i, int j, double dx, double dy,
-                                  double& g11, double& g22, double& g12, double& g21,
-                                  double& s_ij_sq, double& s_mag) {
-    g11 = (fields.u[mesh.u_idx(i + 1, j)] - fields.u[mesh.u_idx(i, j)]) / dx;
-    g22 = (fields.v[mesh.v_idx(i, j + 1)] - fields.v[mesh.v_idx(i, j)]) / dy;
-    double g12_sum = 0.0, g21_sum = 0.0;
-    for (int dj = 0; dj <= 1; ++dj) {
-        for (int di = 0; di <= 1; ++di) {
-            const int in = i + di;
-            const int jn = j + dj;
-            g12_sum += (fields.u[mesh.u_idx(in, jn)] - fields.u[mesh.u_idx(in, jn - 1)]) / dy;
-            g21_sum += (fields.v[mesh.v_idx(in, jn)] - fields.v[mesh.v_idx(in - 1, jn)]) / dx;
-        }
-    }
-    g12 = 0.25 * g12_sum;
-    g21 = 0.25 * g21_sum;
-    const double s12 = 0.5 * (g12 + g21);
-    s_ij_sq = g11 * g11 + g22 * g22 + 2.0 * s12 * s12;
-    s_mag = std::sqrt(2.0 * s_ij_sq);
-}
-} // namespace
 
 void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowFields& fields) {
     if (!turbulence.enabled) return;
@@ -1003,7 +1062,8 @@ void InterfaceTracker::update_biofilm_porous_fields(const Mesh2D& mesh, FlowFiel
 
 bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& fields, double dt_bio) const {
     if (!biofilm.enabled || fields.B.empty()) return false;
-    if (!biofilm.reaction_enabled && !biofilm.growth_enabled) return false;
+    const bool slough_on = (biofilm.k_slough > 0.0 && biofilm.sigma_vm_crit > 0.0);
+    if (!biofilm.reaction_enabled && !biofilm.growth_enabled && !slough_on) return false;
 
     const int nx = mesh.nx_local;
     const int ny = mesh.ny_local;
@@ -1028,8 +1088,11 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
         fields.biofilm_substrate_rate = 0.0;
     }
 
-    if (!biofilm.growth_enabled || dt_bio <= 0.0) {
+    const bool slough_active = (biofilm.k_slough > 0.0 && biofilm.sigma_vm_crit > 0.0);
+    if ((!biofilm.growth_enabled && !slough_active) || dt_bio <= 0.0) {
         fields.biofilm_detached_mass = 0.0;
+        fields.biofilm_sloughed_mass = 0.0;
+        fields.biofilm_max_sigma_vm = 0.0;
         return false;
     }
 
@@ -1059,6 +1122,8 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
 
     std::vector<double> B_work = fields.B;
     double loc_det_mass = 0.0;
+    double loc_slough_mass = 0.0;
+    double loc_max_sigma_vm = 0.0;
 
     for (int j = 1; j <= ny; ++j) {
         for (int i = 1; i <= nx; ++i) {
@@ -1073,7 +1138,7 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
             }
 
             const double b_old = std::max(0.0, fields.B[idx]);
-            const bool has_att = (biofilm.k_att > 0.0 && !fields.S.empty() && fields.S[idx] > 1.0e-15);
+            const bool has_att = (biofilm.growth_enabled && biofilm.k_att > 0.0 && !fields.S.empty() && fields.S[idx] > 1.0e-15);
             if (b_old <= 1.0e-15 && !has_att) continue;
 
             double g11 = 0.0, g22 = 0.0, g12 = 0.0, g21 = 0.0, s_ij_sq = 0.0, s_mag = 0.0;
@@ -1086,17 +1151,26 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
                 tau_w = std::max(tau_w, fields.rho[idx] * c_log * du * du);
             }
 
-            double g_monod = std::max(0.0, biofilm.mu_max);
-            if (!fields.phi.empty() && biofilm.reaction_enabled) {
-                const double phi_pos = std::max(0.0, fields.phi[idx]);
-                const double denom = biofilm.Ks + phi_pos;
-                g_monod = (denom > 1.0e-30) ? (g_monod * phi_pos / denom) : 0.0;
+            double sigma_vm = 0.0;
+            if (b_old > 1.0e-15) {
+                sigma_vm = eval_von_mises_stress_2d(mu_tot, g11, g22, g12, g21);
+                loc_max_sigma_vm = std::max(loc_max_sigma_vm, sigma_vm);
             }
-            const double shear_inh = (biofilm.tau_in > 0.0) ? (1.0 / (1.0 + tau_w / biofilm.tau_in)) : 1.0;
-            const double g_net = (g_monod - std::max(0.0, biofilm.kd)) * shear_inh;
+
+            double g_net = 0.0;
+            if (biofilm.growth_enabled) {
+                double g_monod = std::max(0.0, biofilm.mu_max);
+                if (!fields.phi.empty() && biofilm.reaction_enabled) {
+                    const double phi_pos = std::max(0.0, fields.phi[idx]);
+                    const double denom = biofilm.Ks + phi_pos;
+                    g_monod = (denom > 1.0e-30) ? (g_monod * phi_pos / denom) : 0.0;
+                }
+                const double shear_inh = (biofilm.tau_in > 0.0) ? (1.0 / (1.0 + tau_w / biofilm.tau_in)) : 1.0;
+                g_net = (g_monod - std::max(0.0, biofilm.kd)) * shear_inh;
+            }
 
             double r_det = 0.0;
-            if (biofilm.k_det > 0.0 && biofilm.tau_ce_bio > 0.0 && tau_w > biofilm.tau_ce_bio && b_old > 1.0e-15) {
+            if (biofilm.growth_enabled && biofilm.k_det > 0.0 && biofilm.tau_ce_bio > 0.0 && tau_w > biofilm.tau_ce_bio && b_old > 1.0e-15) {
                 bool is_surface = false;
                 for (int dj = -1; dj <= 1 && !is_surface; ++dj) {
                     for (int di = -1; di <= 1; ++di) {
@@ -1112,7 +1186,13 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
                 }
             }
 
-            const double exponent = std::clamp((g_net - r_det) * dt_bio, -50.0, 50.0);
+            double r_slough = 0.0;
+            if (slough_active && sigma_vm > biofilm.sigma_vm_crit && b_old > 1.0e-15) {
+                r_slough = biofilm.k_slough * (sigma_vm / biofilm.sigma_vm_crit - 1.0);
+            }
+            const double r_tot = r_det + r_slough;
+
+            const double exponent = std::clamp((g_net - r_tot) * dt_bio, -50.0, 50.0);
             double b_new = b_old * std::exp(exponent);
             if (has_att) {
                 bool has_anchor = (j == 1 && mesh.is_boundary_bottom);
@@ -1133,9 +1213,12 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
             }
             B_work[idx] = std::max(0.0, b_new);
 
-            if (r_det > 0.0) {
-                const double dm = b_old * (1.0 - std::exp(-std::min(50.0, r_det * dt_bio)));
+            if (r_tot > 0.0) {
+                const double dm = b_old * (1.0 - std::exp(-std::min(50.0, r_tot * dt_bio)));
                 loc_det_mass += dm * dvol;
+                if (r_slough > 0.0) {
+                    loc_slough_mass += dm * (r_slough / r_tot) * dvol;
+                }
                 if (biofilm.couple_detachment_to_sediment && sediment.enabled && !fields.S.empty()) {
                     fields.S[idx] = std::max(0.0, fields.S[idx] + dm / std::max(1.0, biofilm.rho_bio));
                 }
@@ -1219,6 +1302,8 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
     fields.B.swap(B_work);
     update_biofilm_porous_fields(mesh, fields);
     fields.biofilm_detached_mass = MpiComm::global_sum(mesh, loc_det_mass);
+    fields.biofilm_sloughed_mass = MpiComm::global_sum(mesh, loc_slough_mass);
+    fields.biofilm_max_sigma_vm  = MpiComm::global_max(mesh, loc_max_sigma_vm);
     if (biofilm.couple_detachment_to_sediment && sediment.enabled && !fields.S.empty()) {
         MpiComm::sync_cell_scalar(mesh, fields.S);
     }

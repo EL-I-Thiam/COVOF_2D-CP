@@ -52,14 +52,25 @@ public:
     // Déclaration de variable typée
     double beta = 3.33e-3;               ///< Coefficient de dilatation volumique [1/K]
 
-    // Modèle de viscosité spatiale (Cas 3.9)
-    std::string viscosity_model = "CONSTANT"; ///< "CONSTANT", "EXPONENTIAL"
+    // Modèle de viscosité spatiale (Cas 3.9) et rhéologie non-newtonienne (Palier B3)
+    std::string viscosity_model = "CONSTANT"; ///< "CONSTANT", "EXPONENTIAL", "ASYMMETRIC_EXPONENTIAL", "HERSCHEL_BULKLEY", "CARREAU_YASUDA"
     // Déclaration de variable typée
     double visc_a = 0.02;
     // Déclaration de variable typée
     double visc_e = 0.01;
     // Déclaration de variable typée
     double visc_mu0 = 1.85e-5;
+    double hb_K = 1.0e-3;
+    double hb_n = 1.0;
+    double hb_tau_y = 0.0;
+    double hb_m_reg = 200.0;
+    double hb_gamma_min = 1.0e-6;
+    double hb_mu_max = 100.0;
+    double cy_mu0 = 1.0;
+    double cy_mu_inf = 1.0e-3;
+    double cy_lambda = 1.0;
+    double cy_n = 0.5;
+    double cy_a = 2.0;
 
     // Terme source scalaire pour le mode LAPLACIAN (-Delta Psi = -f)
     double source_term = 1.0;

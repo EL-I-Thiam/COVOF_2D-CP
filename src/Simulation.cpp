@@ -868,9 +868,14 @@ void Simulation::run() {
             MpiComm::apply_boundary_conditions(mesh, config.bc, fields, false);
         }
 
-        // Étape 2.5 : Mise à jour LES mu_t et mu_eff = mu_lam + mu_t (Palier P4)
-        if (config.turbulence.enabled) {
-            tracker.update_turbulence_viscosity(mesh, fields);
+        // Étape 2.5 : Mise à jour LES mu_t et rhéologie non-newtonienne mu_eff (Palier P4 + Palier B3)
+        const bool has_non_newtonian = (config.viscosity_model == "HERSCHEL_BULKLEY" ||
+                                        config.viscosity_model == "CARREAU_YASUDA" ||
+                                        (config.biofilm.enabled && config.biofilm.rheology_model != "NONE"));
+        if (config.turbulence.enabled || has_non_newtonian) {
+            if (config.turbulence.enabled) {
+                tracker.update_turbulence_viscosity(mesh, fields);
+            }
             tracker.update_physical_properties(mesh, fields, (!config.enable_two_phase) && config.compressible);
         }
 
@@ -969,16 +974,21 @@ void Simulation::run() {
             }
         }
 
-        // 7.10 Biofilm actif Palier B2 (consommation Monod, croissance/érosion, FCT 1/8 & préconditionneur)
-        if (config.biofilm.enabled && (config.biofilm.reaction_enabled || config.biofilm.growth_enabled)) {
+        // 7.10 Biofilm actif Palier B2/B3 (Monod, croissance/érosion/sloughing von Mises, FCT 1/8 & préconditionneur)
+        const bool bio_active_step = (config.biofilm.reaction_enabled || config.biofilm.growth_enabled ||
+                                      (config.biofilm.k_slough > 0.0 && config.biofilm.sigma_vm_crit > 0.0));
+        if (config.biofilm.enabled && bio_active_step) {
             bio_accum_steps += 1;
             bio_accum_dt += dt;
-            if (!config.biofilm.growth_enabled || bio_accum_steps >= config.biofilm.update_interval) {
+            const bool bio_evo = config.biofilm.growth_enabled || (config.biofilm.k_slough > 0.0 && config.biofilm.sigma_vm_crit > 0.0);
+            if (!bio_evo || bio_accum_steps >= config.biofilm.update_interval) {
                 const double dt_bio = bio_accum_dt * std::max(0.0, config.biofilm.time_accel);
                 const bool bio_changed = tracker.step_biofilm_growth(mesh, fields, dt_bio);
                 if (bio_changed) {
                     if (config.turbulence.enabled) {
                         tracker.update_turbulence_viscosity(mesh, fields);
+                    }
+                    if (config.turbulence.enabled || has_non_newtonian) {
                         tracker.update_physical_properties(mesh, fields, !config.compressible && !config.enable_two_phase);
                     }
                     ns_solver.assemble_preconditioner_blocks(fields, dt);
@@ -3198,13 +3208,15 @@ void Simulation::write_biofilm_diagnostics(int step, double t, bool init_header)
         if (ofs.is_open()) {
             if (init_header) {
                 ofs << "step,t,biovolume,mass_bio,eps_mean_bio,k_eff_min,u_darcy_mean,"
-                    << "max_biomass_ratio,substrate_consumed_rate,detached_mass_step\n";
+                    << "max_biomass_ratio,substrate_consumed_rate,detached_mass_step,"
+                    << "sloughed_mass_step,max_sigma_vm\n";
             }
             ofs << std::scientific << std::setprecision(10)
                 << step << "," << t << "," << g_biovol << "," << g_mb << ","
                 << eps_mean << "," << k_eff_min << "," << u_darcy_mean << ","
                 << max_b_ratio << "," << fields.biofilm_substrate_rate << ","
-                << fields.biofilm_detached_mass << "\n";
+                << fields.biofilm_detached_mass << "," << fields.biofilm_sloughed_mass << ","
+                << fields.biofilm_max_sigma_vm << "\n";
         }
     }
 }

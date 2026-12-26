@@ -102,6 +102,8 @@ public:
     std::vector<double> inv_K;              ///< Perméabilité inverse locale K^{-1} [1/m^2]
     double biofilm_substrate_rate = 0.0;    ///< Taux global instantané de consommation Monod [unité Phi * m^2 / s]
     double biofilm_detached_mass = 0.0;     ///< Masse totale détachée lors du dernier pas biologique [kg/m]
+    double biofilm_sloughed_mass = 0.0;     ///< Masse détachée par rupture cohésive von Mises [kg/m]
+    double biofilm_max_sigma_vm = 0.0;      ///< Contrainte équivalente de von Mises maximale dans le biofilm [Pa]
 
     // Calcul et assignation numérique
     FlowFields() = default;

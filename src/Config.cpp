@@ -263,6 +263,17 @@ bool Config::load_from_json(const std::string& filepath) {
         visc_e = get_double(model_block, "visc_e", visc_e);
         // Calcul et assignation numérique
         visc_mu0 = get_double(model_block, "visc_mu0", visc_mu0);
+        hb_K         = get_double(model_block, "hb_K", hb_K);
+        hb_n         = get_double(model_block, "hb_n", hb_n);
+        hb_tau_y     = get_double(model_block, "hb_tau_y", hb_tau_y);
+        hb_m_reg     = get_double(model_block, "hb_m_reg", hb_m_reg);
+        hb_gamma_min = get_double(model_block, "hb_gamma_min", hb_gamma_min);
+        hb_mu_max    = get_double(model_block, "hb_mu_max", hb_mu_max);
+        cy_mu0       = get_double(model_block, "cy_mu0", cy_mu0);
+        cy_mu_inf    = get_double(model_block, "cy_mu_inf", cy_mu_inf);
+        cy_lambda    = get_double(model_block, "cy_lambda", cy_lambda);
+        cy_n         = get_double(model_block, "cy_n", cy_n);
+        cy_a         = get_double(model_block, "cy_a", cy_a);
 
         // Déclaration de variable typée
         std::string f1_block = extract_value(model_block, "fluid1");
@@ -863,6 +874,20 @@ bool Config::load_from_json(const std::string& filepath) {
         biofilm.time_accel          = get_double(bio_block, "time_accel", biofilm.time_accel);
         biofilm.update_interval     = std::max(1, get_int(bio_block, "update_interval", biofilm.update_interval));
         biofilm.fct_max_passes      = std::max(1, get_int(bio_block, "fct_max_passes", biofilm.fct_max_passes));
+        biofilm.rheology_model      = get_string(bio_block, "rheology_model", biofilm.rheology_model);
+        biofilm.eps_hb_K            = get_double(bio_block, "eps_hb_K", biofilm.eps_hb_K);
+        biofilm.eps_hb_n            = get_double(bio_block, "eps_hb_n", biofilm.eps_hb_n);
+        biofilm.eps_hb_tau_y        = get_double(bio_block, "eps_hb_tau_y", biofilm.eps_hb_tau_y);
+        biofilm.eps_hb_m_reg        = get_double(bio_block, "eps_hb_m_reg", biofilm.eps_hb_m_reg);
+        biofilm.eps_hb_gamma_min    = get_double(bio_block, "eps_hb_gamma_min", biofilm.eps_hb_gamma_min);
+        biofilm.eps_hb_mu_max       = get_double(bio_block, "eps_hb_mu_max", biofilm.eps_hb_mu_max);
+        biofilm.eps_cy_mu0          = get_double(bio_block, "eps_cy_mu0", biofilm.eps_cy_mu0);
+        biofilm.eps_cy_mu_inf       = get_double(bio_block, "eps_cy_mu_inf", biofilm.eps_cy_mu_inf);
+        biofilm.eps_cy_lambda       = get_double(bio_block, "eps_cy_lambda", biofilm.eps_cy_lambda);
+        biofilm.eps_cy_n            = get_double(bio_block, "eps_cy_n", biofilm.eps_cy_n);
+        biofilm.eps_cy_a            = get_double(bio_block, "eps_cy_a", biofilm.eps_cy_a);
+        biofilm.sigma_vm_crit       = get_double(bio_block, "sigma_vm_crit", biofilm.sigma_vm_crit);
+        biofilm.k_slough            = get_double(bio_block, "k_slough", biofilm.k_slough);
     }
 
     // Retour de fonction
@@ -1005,13 +1030,15 @@ void Config::print() const {
                   << ", bed_tau=" << turbulence.wall_stress_model << "\n";
     }
     if (biofilm.enabled) {
-        std::cout << " Biofilm DBS B1/B2 : model=" << biofilm.perm_model
+        std::cout << " Biofilm DBS B1/B3 : model=" << biofilm.perm_model
                   << ", K0=" << biofilm.K0_bio << " m^2"
                   << ", rho_bio=" << biofilm.rho_bio << " kg/m^3"
                   << ", eps_min=" << biofilm.eps_min
                   << ", ic=" << biofilm.ic_type << " (eps0=" << biofilm.ic_eps0 << ")"
                   << ", react=" << (biofilm.reaction_enabled ? "Oui" : "Non")
-                  << ", growth=" << (biofilm.growth_enabled ? "Oui" : "Non") << "\n";
+                  << ", growth=" << (biofilm.growth_enabled ? "Oui" : "Non")
+                  << ", rheo=" << biofilm.rheology_model
+                  << ", k_slough=" << biofilm.k_slough << "\n";
     }
     std::cout << " Sorties : Dossier '" << output.output_dir << "', intervalle VTK=" << output.vtk_interval << "\n"
               // Calcul et assignation numérique
