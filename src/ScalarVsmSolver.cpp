@@ -3659,6 +3659,65 @@ void ScalarVsmSolver::step_sediment(const Mesh2D& mesh, const VsmConfig& vsm_cfg
     }
 }
 
+void ScalarVsmSolver::apply_eulerian_delta_to_particles(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
+                                                      const SedimentConfig& sed_cfg, bool enable_two_phase,
+                                                      const FlowFields& fields,
+                                                      const std::vector<double>& s_pre,
+                                                      const std::vector<double>& s_post,
+                                                      const BiofilmConfig* bio_cfg) {
+    const int nx = mesh.nx_local;
+    const int ny = mesh.ny_local;
+    if (s_pre.size() != s_post.size() || s_pre.empty()) return;
+
+    double loc_diff = 0.0;
+    for (int j = 1; j <= ny; ++j) {
+        for (int i = 1; i <= nx; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            loc_diff = std::max(loc_diff, std::abs(s_post[idx] - s_pre[idx]));
+        }
+    }
+    if (MpiComm::global_max(mesh, loc_diff) <= 1.0e-15) return;
+
+    const ScalarTransportConfig s_cfg = to_scalar_transport_config(sed_cfg);
+    std::vector<int> active_mask;
+    compute_active_mask(mesh, fields, s_cfg, enable_two_phase, active_mask, bio_cfg);
+
+    std::vector<double> num_acc, den_acc;
+    accumulate_p2g_overlaps(mesh, particles, active_mask.data(), false, true, num_acc, den_acc);
+    const double dvol = mesh.dx * mesh.dy;
+    std::vector<double> vol_p2g(s_post.size(), dvol);
+    for (int j = 1; j <= ny; ++j) {
+        for (int i = 1; i <= nx; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            if (den_acc[idx] > 1.0e-30) vol_p2g[idx] = den_acc[idx];
+        }
+    }
+
+    apply_conservative_overlap_flip(mesh, particles, active_mask.data(), false, true, true,
+                                    num_acc, den_acc, vol_p2g, s_pre, s_post);
+
+    const int P = std::max(1, vsm_cfg.ppdpc);
+    const double wx = mesh.dx / static_cast<double>(P);
+    const double wy = mesh.dy / static_cast<double>(P);
+    for (int j = 1; j <= ny; ++j) {
+        const double ymin = mesh.yv(j);
+        for (int i = 1; i <= nx; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            if (active_mask[idx] == 0) continue;
+            if (den_acc[idx] <= 1.0e-30 && s_post[idx] > 1.0e-15) {
+                const double xmin = mesh.xv(i);
+                for (int py = 0; py < P; ++py) {
+                    const double yp = ymin + (static_cast<double>(py) + 0.5) * wy;
+                    for (int px = 0; px < P; ++px) {
+                        const double xp = xmin + (static_cast<double>(px) + 0.5) * wx;
+                        particles.push_back(VsmParticle{xp, yp, s_post[idx], wx, wy, i, j, true});
+                    }
+                }
+            }
+        }
+    }
+}
+
 void exchange_tvd_mpi_face_values(const Mesh2D& mesh, const std::vector<double>& state,
                                   const FlowFields& fields, const int* active_mask,
                                   std::vector<double>& phi_L_pos, std::vector<double>& phi_L_neg,

@@ -974,7 +974,7 @@ void Simulation::run() {
             }
         }
 
-        // 7.10 Biofilm actif Palier B2/B3 (Monod, croissance/érosion/sloughing von Mises, FCT 1/8 & préconditionneur)
+        // 7.10 Biofilm actif Palier B2/B4 (Monod, croissance/érosion/sloughing, couplage VSM sédiment, FCT 1/8 & préconditionneur)
         const bool bio_active_step = (config.biofilm.reaction_enabled || config.biofilm.growth_enabled ||
                                       (config.biofilm.k_slough > 0.0 && config.biofilm.sigma_vm_crit > 0.0));
         if (config.biofilm.enabled && bio_active_step) {
@@ -982,13 +982,31 @@ void Simulation::run() {
             bio_accum_dt += dt;
             const bool bio_evo = config.biofilm.growth_enabled || (config.biofilm.k_slough > 0.0 && config.biofilm.sigma_vm_crit > 0.0);
             if (!bio_evo || bio_accum_steps >= config.biofilm.update_interval) {
+                const bool sed_uses_vsm = config.sediment.enabled &&
+                                          (config.sediment.scheme == "VSM_CVI" ||
+                                           config.sediment.scheme == "VSM_BILINEAR" ||
+                                           config.sediment.scheme == "COMBINED_CVI" ||
+                                           config.vsm.enabled);
+                std::vector<double> S_pre_bio;
+                if (sed_uses_vsm && (config.biofilm.couple_detachment_to_sediment || config.biofilm.k_att > 0.0)) {
+                    S_pre_bio = fields.S;
+                }
                 const double dt_bio = bio_accum_dt * std::max(0.0, config.biofilm.time_accel);
                 const bool bio_changed = tracker.step_biofilm_growth(mesh, fields, dt_bio);
                 if (bio_changed) {
+                    if (!S_pre_bio.empty()) {
+                        sediment_vsm_solver.apply_eulerian_delta_to_particles(
+                            mesh, config.vsm, config.sediment, config.enable_two_phase,
+                            fields, S_pre_bio, fields.S, &config.biofilm);
+                    }
+                    const bool sed_prop_changed = config.sediment.enabled &&
+                        (config.sediment.buoyancy_mode == "FULL_DENSITY" ||
+                         config.sediment.viscosity_model == "KRIEGER_DOUGHERTY" ||
+                         config.turbulence.buoyancy_damping);
                     if (config.turbulence.enabled) {
                         tracker.update_turbulence_viscosity(mesh, fields);
                     }
-                    if (config.turbulence.enabled || has_non_newtonian) {
+                    if (config.turbulence.enabled || has_non_newtonian || sed_prop_changed) {
                         tracker.update_physical_properties(mesh, fields, !config.compressible && !config.enable_two_phase);
                     }
                     ns_solver.assemble_preconditioner_blocks(fields, dt);
@@ -3201,6 +3219,9 @@ void Simulation::write_biofilm_diagnostics(int step, double t, bool init_header)
     const double k_eff_min    = (g_inv_k_max > 1.0e-12) ? (1.0 / g_inv_k_max) : 0.0;
     const double u_darcy_mean = (g_cnt > 0.5) ? (g_ud_sum / g_cnt) : 0.0;
     const double max_b_ratio  = g_b_max / b_max_ref;
+    double re_k_max = 0.0, cf_eff = 0.0, n_manning_eff = 0.0;
+    tracker.compute_biofilm_hydraulic_metrics(mesh, fields, config.fluid1.mu, config.gy,
+                                            re_k_max, cf_eff, n_manning_eff);
 
     if (mesh.rank == 0) {
         std::string fn = config.output.output_dir + "/biofilm_diagnostics.csv";
@@ -3209,14 +3230,15 @@ void Simulation::write_biofilm_diagnostics(int step, double t, bool init_header)
             if (init_header) {
                 ofs << "step,t,biovolume,mass_bio,eps_mean_bio,k_eff_min,u_darcy_mean,"
                     << "max_biomass_ratio,substrate_consumed_rate,detached_mass_step,"
-                    << "sloughed_mass_step,max_sigma_vm\n";
+                    << "sloughed_mass_step,max_sigma_vm,re_k_max,cf_eff,n_manning_eff\n";
             }
             ofs << std::scientific << std::setprecision(10)
                 << step << "," << t << "," << g_biovol << "," << g_mb << ","
                 << eps_mean << "," << k_eff_min << "," << u_darcy_mean << ","
                 << max_b_ratio << "," << fields.biofilm_substrate_rate << ","
                 << fields.biofilm_detached_mass << "," << fields.biofilm_sloughed_mass << ","
-                << fields.biofilm_max_sigma_vm << "\n";
+                << fields.biofilm_max_sigma_vm << "," << re_k_max << ","
+                << cf_eff << "," << n_manning_eff << "\n";
         }
     }
 }

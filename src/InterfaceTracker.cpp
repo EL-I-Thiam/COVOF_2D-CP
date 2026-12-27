@@ -713,7 +713,7 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
             double mu1_eff  = (has_phys_rheo || has_bio_rheo) ? eval_fluid_rheo(i, j, fluid1.mu) : fluid1.mu;
             if (use_sed_mu) {
                 double s_loc = std::min(std::max(0.0, fields.S[idx]), 0.95 * smax_mix);
-                mu1_eff = fluid1.mu * std::pow(std::max(0.05, 1.0 - s_loc / smax_mix), -2.5 * smax_mix);
+                mu1_eff *= std::pow(std::max(0.05, 1.0 - s_loc / smax_mix), -2.5 * smax_mix);
             }
             if (!compressible) {
                 fields.rho[idx] = c * rho1_eff + (1.0 - c) * fluid2.rho;
@@ -1208,7 +1208,12 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
                     }
                 }
                 if (has_anchor) {
-                    b_new += dt_bio * biofilm.k_att * std::max(0.0, fields.S[idx]);
+                    const double dm_att = std::min(dt_bio * biofilm.k_att * std::max(0.0, fields.S[idx]),
+                                                   std::max(0.0, fields.S[idx]) * std::max(1.0, biofilm.rho_bio));
+                    b_new += dm_att;
+                    if (biofilm.couple_detachment_to_sediment && sediment.enabled && !fields.S.empty()) {
+                        fields.S[idx] = std::max(0.0, fields.S[idx] - dm_att / std::max(1.0, biofilm.rho_bio));
+                    }
                 }
             }
             B_work[idx] = std::max(0.0, b_new);
@@ -1308,6 +1313,71 @@ bool InterfaceTracker::step_biofilm_growth(const Mesh2D& mesh, FlowFields& field
         MpiComm::sync_cell_scalar(mesh, fields.S);
     }
     return true;
+}
+
+void InterfaceTracker::compute_biofilm_hydraulic_metrics(const Mesh2D& mesh, const FlowFields& fields,
+                                                       double fluid1_mu, double gy,
+                                                       double& re_k_max, double& cf_eff,
+                                                       double& n_manning_eff) const {
+    const int nx = mesh.nx_local;
+    const int ny = mesh.ny_local;
+    const double dx = mesh.dx;
+    const double dy = mesh.dy;
+    const double dvol = dx * dy;
+    const bool use_log_bottom = (turbulence.enabled && turbulence.wall_stress_model == "LOG_LAW" && turbulence.roughness_ks > 0.0);
+    const double c_log = use_log_bottom ? nikuradse_log_coeff(dy, turbulence.roughness_ks) : 0.0;
+
+    double loc_re_k_max = 0.0;
+    double loc_tau_b_sum = 0.0, loc_tau_b_cnt = 0.0;
+    double loc_u_vol_sum = 0.0, loc_w_vol_sum = 0.0;
+
+    for (int j = 1; j <= ny; ++j) {
+        for (int i = 1; i <= nx; ++i) {
+            const int idx = mesh.cell_idx(i, j);
+            if (!fields.solid_mask.empty() && fields.solid_mask[idx] != 0) continue;
+            const double c_w = enable_two_phase ? std::max(0.0, std::min(1.0, fields.C[idx])) : 1.0;
+            if (enable_two_phase && c_w < 0.5) continue;
+
+            const double uc = 0.5 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);
+            const double vc = 0.5 * (fields.v[mesh.v_idx(i, j)] + fields.v[mesh.v_idx(i, j + 1)]);
+            loc_u_vol_sum += std::hypot(uc, vc) * c_w * dvol;
+            loc_w_vol_sum += c_w * dvol;
+
+            double g11 = 0.0, g22 = 0.0, g12 = 0.0, g21 = 0.0, s_ij_sq = 0.0, s_mag = 0.0;
+            compute_cell_vel_grad(mesh, fields, i, j, dx, dy, g11, g22, g12, g21, s_ij_sq, s_mag);
+            const double mu_tot = std::max(1.0e-12, fields.mu[idx]);
+            const double rho_c = std::max(1.0e-12, fields.rho[idx]);
+            double tau_w = mu_tot * s_mag;
+            if (use_log_bottom && j == 1 && mesh.is_boundary_bottom && bc.bottom.type == BCType::DIRICHLET) {
+                const double du = std::abs(uc - bc.bottom.u_val);
+                tau_w = std::max(tau_w, rho_c * c_log * du * du);
+            }
+            if (j == 1 && mesh.is_boundary_bottom) {
+                loc_tau_b_sum += tau_w;
+                loc_tau_b_cnt += 1.0;
+            }
+            if (!fields.B.empty() && !fields.eps_f.empty() && fields.eps_f[idx] <= 0.95 &&
+                !fields.inv_K.empty() && fields.inv_K[idx] > 1.0) {
+                const double k_eff = 1.0 / fields.inv_K[idx];
+                const double u_tau = std::sqrt(tau_w / rho_c);
+                const double nu_lam = std::max(1.0e-12, fluid1_mu / rho_c);
+                loc_re_k_max = std::max(loc_re_k_max, std::sqrt(k_eff) * u_tau / nu_lam);
+            }
+        }
+    }
+
+    re_k_max = MpiComm::global_max(mesh, loc_re_k_max);
+    const double g_tau_sum = MpiComm::global_sum(mesh, loc_tau_b_sum);
+    const double g_tau_cnt = MpiComm::global_sum(mesh, loc_tau_b_cnt);
+    const double g_u_sum   = MpiComm::global_sum(mesh, loc_u_vol_sum);
+    const double g_w_vol   = MpiComm::global_sum(mesh, loc_w_vol_sum);
+
+    const double tau_b_mean = (g_tau_cnt > 0.5) ? (g_tau_sum / g_tau_cnt) : 0.0;
+    const double u_bulk     = (g_w_vol > 1.0e-12) ? (g_u_sum / g_w_vol) : 0.0;
+    const double h_water    = g_w_vol / std::max(1.0e-12, mesh.lx);
+    const double g_ref      = std::max(9.81, std::abs(gy));
+    cf_eff        = (2.0 * tau_b_mean) / std::max(1.0e-12, fluid1.rho * u_bulk * u_bulk);
+    n_manning_eff = std::sqrt(0.5 * std::max(0.0, cf_eff)) * std::pow(std::max(1.0e-12, h_water), 1.0 / 6.0) / std::sqrt(g_ref);
 }
 
 void InterfaceTracker::compute_curvature_and_CSF(const Mesh2D& mesh, FlowFields& fields) {

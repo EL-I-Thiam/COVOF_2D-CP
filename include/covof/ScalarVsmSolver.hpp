@@ -174,6 +174,13 @@ public:
                        double t_n, double dt, std::vector<double>& S,
                        const TurbulenceConfig* turb_cfg = nullptr,
                        const BiofilmConfig* bio_cfg = nullptr);
+
+    void apply_eulerian_delta_to_particles(const Mesh2D& mesh, const VsmConfig& vsm_cfg,
+                                           const SedimentConfig& sed_cfg, bool enable_two_phase,
+                                           const FlowFields& fields,
+                                           const std::vector<double>& s_pre,
+                                           const std::vector<double>& s_post,
+                                           const BiofilmConfig* bio_cfg = nullptr);
 };
 
 } // namespace covof

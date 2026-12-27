@@ -494,6 +494,20 @@
         "slough_max_vm": 2.6455113904,
         "slough_max_S": 0.796886793
       }
+    },
+    "R25_biofilm_full_river_coupling": {
+      "cpp": {
+        "full_river_biovolume": 0.070997662389,
+        "full_river_mass_s": 0.0057295435222,
+        "full_river_re_k": 81990.723569,
+        "full_river_cf": 0.021868793094
+      },
+      "fortran": {
+        "full_river_biovolume": 0.070997003242,
+        "full_river_mass_s": 0.0057460967271,
+        "full_river_re_k": 81990.730099,
+        "full_river_cf": 0.021907957803
+      }
     }
   }
 }

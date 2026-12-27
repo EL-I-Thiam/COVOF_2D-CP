@@ -175,6 +175,13 @@ public:
     bool step_biofilm_growth(const Mesh2D& mesh, FlowFields& fields, double dt_bio) const;
 
     /**
+     * @brief Calcule Re_K, C_f et n_Manning effectifs sur lit/biofilm (Palier B4)
+     */
+    void compute_biofilm_hydraulic_metrics(const Mesh2D& mesh, const FlowFields& fields,
+                                           double fluid1_mu, double gy,
+                                           double& re_k_max, double& cf_eff, double& n_manning_eff) const;
+
+    /**
      * @brief Calcule la normale, la courbure kappa et la force capillaire CSF équilibrée
      */
     void compute_curvature_and_CSF(const Mesh2D& mesh, FlowFields& fields);

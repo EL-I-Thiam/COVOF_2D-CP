@@ -1,53 +1,55 @@
 {
-  "timestamp": "2026-12-26T23:48:06Z",
+  "timestamp": "2026-12-27T01:37:51Z",
   "mode": "full",
   "engines": [
     "cpp",
     "fortran"
   ],
-  "total_wall_seconds": 21.640570500007016,
+  "total_wall_seconds": 2.5468789159931475,
   "results": [
     {
-      "id": "R24_rheology_hb_von_mises_sloughing",
+      "id": "R25_biofilm_full_river_coupling",
       "group": "G3_VSM_Sediment_LES",
-      "title": "Rh\u00e9ologie Herschel-Bulkley analytique & sloughing coh\u00e9sif de von Mises (Palier B3, MPI np=4)",
-      "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B3.md",
+      "title": "Couplage fluvial complet Palier B4 (VOF-PLIC-CVI + galets + WALE + Monod/HB/sloughing <-> VSM_CVI s\u00e9diment, MPI np=4)",
+      "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B4.md",
       "methods": [
+        "VOF_CVI",
+        "ROUGH_BED_PEBBLES",
+        "WALE",
+        "BIOFILM_MONOD",
         "HERSCHEL_BULKLEY",
-        "PAPANASTASIOU",
-        "EPS_RHEOLOGY",
         "VON_MISES_SLOUGHING",
+        "VSM_CVI_SED_SYNC",
+        "FULL_DENSITY",
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 21.639908290992025,
+      "elapsed_s": 2.5459111250092974,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 8.29639549998683,
+          "elapsed_s": 1.2974798330105841,
           "metrics": {
-            "hb_l2_err": 0.0034370469837420284,
-            "hb_mu_max": 59.58441031844537,
-            "slough_biovolume": 0.016941847453,
-            "slough_max_vm": 2.6455113904,
-            "slough_max_S": 0.796886792924483
+            "full_river_biovolume": 0.070997662389,
+            "full_river_mass_s": 0.0057295435222,
+            "full_river_re_k": 81990.723569,
+            "full_river_cf": 0.021868793094
           },
-          "note": "hb:L2=3.44e-03 ; slough:vm=2.65,Smax=7.97e-01"
+          "note": "river:biovol=0.0710,Ms=5.73e-03,ReK=81990.72"
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 13.295736000014585,
+          "elapsed_s": 1.222309499993571,
           "metrics": {
-            "hb_l2_err": 0.0034370469046317922,
-            "hb_mu_max": 59.5844103,
-            "slough_biovolume": 0.016941847453,
-            "slough_max_vm": 2.6455113904,
-            "slough_max_S": 0.796886793
+            "full_river_biovolume": 0.070997003242,
+            "full_river_mass_s": 0.0057460967271,
+            "full_river_re_k": 81990.730099,
+            "full_river_cf": 0.021907957803
           },
-          "note": "hb:L2=3.44e-03 ; slough:vm=2.65,Smax=7.97e-01"
+          "note": "river:biovol=0.0710,Ms=5.75e-03,ReK=81990.73"
         }
       },
-      "parity_note": "Parit\u00e9 slough_biovolume: diff=0.00e+00",
+      "parity_note": "Parit\u00e9 full_river_biovolume: diff=6.59e-07",
       "baseline_alerts": []
     }
   ]

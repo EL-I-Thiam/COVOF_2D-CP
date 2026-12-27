@@ -878,6 +878,29 @@ def evaluate_single(case: Dict[str, Any], engine: str, timeout_s: int) -> Tuple[
                     metrics["slough_max_S"] = max_S
                     notes.append(f"slough:vm={max_vm:.2f},Smax={max_S:.2e}")
 
+        elif check_kind == "biofilm_full_river_b4":
+            _, out_dir, _, _, _ = sub_outputs["main"]
+            _, _, f1 = assemble_vtr_step(out_dir, cid, -1)
+            check_array_finite(f1)
+            row_b = read_last_csv_row(out_dir / "biofilm_diagnostics.csv")
+            row_phi = read_last_csv_row(out_dir / "scalar_plume_diagnostics.csv")
+            row_s = read_last_csv_row(out_dir / "sediment_diagnostics.csv")
+            assert row_b and row_phi and row_s, "Diagnostics CSV manquants pour R25"
+            air_leak = float(row_phi["mass_air_leak"])
+            m_susp = float(row_s["mass_suspended"])
+            s_max = float(np.max(f1["Scalar_S"]))
+            re_k = float(row_b["re_k_max"])
+            cf = float(row_b["cf_eff"])
+            n_man = float(row_b["n_manning_eff"])
+            assert air_leak <= thr["max_air_leak"], f"air_leak={air_leak:.3e}"
+            assert m_susp > 0.0 and s_max >= thr["min_s_susp"], f"VSM sediment sync manquant: m_susp={m_susp:.3e}, Smax={s_max:.3e}"
+            assert re_k > 0.0 and cf > 0.0 and n_man > 0.0, f"Diagnostics Re_K/Cf/Manning nuls: {re_k}, {cf}, {n_man}"
+            metrics["full_river_biovolume"] = float(row_b["biovolume"])
+            metrics["full_river_mass_s"] = m_susp
+            metrics["full_river_re_k"] = re_k
+            metrics["full_river_cf"] = cf
+            notes.append(f"river:biovol={metrics['full_river_biovolume']:.4f},Ms={m_susp:.2e},ReK={re_k:.2f}")
+
     except AssertionError as exc:
         return False, total_time, metrics, str(exc)
 
