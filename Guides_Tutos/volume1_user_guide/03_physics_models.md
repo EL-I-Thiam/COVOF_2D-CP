@@ -177,6 +177,46 @@ En régime stratifié (`buoyancy_damping = true`), $\nu_t$ est modulée par la f
 
 ---
 
+## Fonds Rugueux, Rhéologie Non-Newtonienne et Biofilm Poreux Réactif (`biofilm`, Paliers B0–B4)
+
+### Rugosité Géométrique Résolue et Loi Logarithmique de Nikuradse (Palier B0)
+
+Deux géométries synthétiques de fond rugueux sont générées directement depuis `"obstacles"` (`ROUGH_BED_SINUS` pour une onde sinusoïdale, `ROUGH_BED_PEBBLES` pour un lit de galets cylindriques de diamètre médian $d_{50}$ et d'écart-type géométrique log-normal $\sigma_g$). Lorsque l'échelle des aspérités reste sous-maille, le module `turbulence` permet d'imposer une loi logarithmique rugueuse via `roughness_ks` ($k_s > 0$) :
+
+$$\tau_b = \rho\, C_{\log}(z_1, k_s)\,|\mathbf{u}_t|\,\mathbf{u}_t, \qquad C_{\log}(z_1, k_s) = \left(\frac{\kappa}{\ln(1 + 30 z_1 / k_s)}\right)^2, \qquad z_1 = \frac{\Delta y}{2},\; \kappa = 0.41$$
+
+### Milieu Poreux Darcy-Brinkman-Stokes, Croissance Monod et Redistribution FCT (Paliers B1–B2)
+
+Le champ eulérien de biomasse sèche $B(\mathbf{x}, t) \in [0, B_{\max}]$ ($B_{\max} = (1 - \varepsilon_{\min})\rho_{\mathrm{bio}}$) définit la porosité fluide $\varepsilon_f(\mathbf{x}, t) = \max(\varepsilon_{\min}, 1 - B / \rho_{\mathrm{bio}})$ et une perméabilité poreuse locale suivant le modèle de **Kozeny-Carman** (`perm_model = "KOZENY_CARMAN"`) :
+
+$$\mathcal{K}^{-1}(\varepsilon_f) = \frac{1}{K_0}\,\frac{(1 - \varepsilon_f)^2}{\varepsilon_f^3}$$
+
+Cette résistance s'ajoute à la pénalisation Darcy-Brinkman $-\mu \mathcal{K}^{-1}\mathbf{u}$. Dans la matrice poreuse, la diffusivité des scalaires est modulée par la loi de **Millington-Quirk** ($\Gamma_{\mathrm{eff}} = \varepsilon_f^{4/3}\Gamma_{\mathrm{mol}}$) ou un ratio constant, et la viscosité turbulente LES est atténuée (`POROSITY_POWER` : $\mu_t \leftarrow \varepsilon_f^{p}\mu_t$, ou `HARD_THRESHOLD`).
+
+En régime réactif (`reaction_enabled`, `growth_enabled`), le substrat $\Phi$ alimente la biomasse selon une cinétique de **Monod** (ou du premier ordre), soumise à la décroissance endogène $k_d$, à l'érosion surfacique au-dessus de $\tau_{ce,\mathrm{bio}}$ et au réattachement depuis la phase sédimentaire $S$ (`k_att`) :
+
+$$\frac{\partial B}{\partial t} = \left[\mu_{\max}\frac{\Phi}{K_s + \Phi}\,f_\tau(\tau) - k_d\right] B - k_{\mathrm{det}}\max\!\left(0, \frac{\tau}{\tau_{ce,\mathrm{bio}}} - 1\right)B_{\mathrm{surf}} + k_{\mathrm{att}}\,S\,\rho_{\mathrm{bio}} - \dot{B}_{\mathrm{slough}}, \qquad R_\Phi = -\frac{G_B}{Y}$$
+
+Un limiteur FCT isotrope à facteur $1/8$ (`fct_max_passes`) redistribue conservativement vers le voisinage $3\times 3$ toute surcharge locale dépassant $B_{\max}$.
+
+### Rhéologie Non-Newtonienne (Fluide / EPS) et *Sloughing* Cohésif de von Mises (Palier B3)
+
+Tant le fluide porteur (`physics.viscosity_model`) que la phase polymérique extracellulaire EPS pondérée par $(1 - \varepsilon_f)/(1 - \varepsilon_{\min})$ (`biofilm.rheology_model`) supportent deux lois viscoplastiques/rhéofluidifiantes :
+- **Herschel-Bulkley régularisé à la Papanastasiou (`"HERSCHEL_BULKLEY"`)** :
+  $$\mu_{\mathrm{HB}}(\dot{\gamma}) = \min\!\left(\mu_{\max},\; K_{\mathrm{HB}}\,\dot{\gamma}_{\mathrm{eff}}^{n-1} + \tau_y \frac{1 - \exp(-m \dot{\gamma})}{\dot{\gamma}}\right)$$
+- **Carreau-Yasuda (`"CARREAU_YASUDA"`)** :
+  $$\mu_{\mathrm{CY}}(\dot{\gamma}) = \mu_\infty + (\mu_0 - \mu_\infty)\big[1 + (\lambda \dot{\gamma})^a\big]^{(n-1)/a}$$
+
+Lorsque `sigma_vm_crit > 0`, le dépassement de la contrainte équivalente de **von Mises** $\sigma_{\mathrm{vM}} = \sqrt{\tau_{xx}^2 - \tau_{xx}\tau_{yy} + \tau_{yy}^2 + 3\tau_{xy}^2}$ déclenche un *sloughing* cohésif volumique $\dot{B}_{\mathrm{slough}} = k_{\mathrm{slough}}\,B\,(\sigma_{\mathrm{vM}}/\sigma_{\mathrm{vM,crit}} - 1)$.
+
+### Couplage Bidirectionnel VSM-CVI et Métriques Hydrauliques $Re_K, C_f, n_{\mathrm{eff}}$ (Palier B4)
+
+Lorsque `couple_detachment_to_sediment = true` ou `k_att > 0`, la variation biologique $\Delta S_{\mathrm{bio}}$ est transférée bidirectionnellement vers les particules lagrangiennes `VSM_CVI` (`apply_eulerian_delta_to_particles`), en ré-actualisant aussitôt les propriétés $\rho(C,S)$ et $\mu(C,S)$ (`KRIEGER_DOUGHERTY` multiplicatif sur `eval_fluid_rheo`). Les indicateurs hydrauliques globaux de rugosité effective sont enregistrés dans `biofilm_diagnostics.csv` :
+
+$$Re_K = \max_{\varepsilon_f \le 0.95,\; K^{-1} > 1.0} \frac{|\mathbf{u}|\sqrt{\mathcal{K}}}{\nu}, \qquad C_f = \frac{2\,\bar{\tau}_b}{\rho U_b^2}, \qquad n_{\mathrm{eff}} = \sqrt{\frac{C_f}{2\,g}}\,h^{1/6}$$
+
+---
+
 ## Nombres Adimensionnels et Table Générale de Nomenclature
 
 | Nombre Adimensionnel | Définition | Signification Physique |
@@ -206,7 +246,8 @@ En régime stratifié (`buoyancy_damping = true`), $\nu_t$ est modulée par la f
 | $\rho, \rho_u, \rho_v$ | Masse volumique (centres et faces) | $\text{kg}\cdot\text{m}^{-3}$ | `fields.rho`, `fields.rho_u`, `fields.rho_v` | `fields%rho`, `fields%rho_u`, `fields%rho_v` |
 | $\mu, \mu_{\text{node}}$ | Viscosité dynamique (centres et nœuds) | $\text{Pa}\cdot\text{s}$ | `fields.mu`, `fields.mu_node` | `fields%mu`, `fields%mu_node` |
 | $\mu_t, \mu_{t,\text{node}}$ | Viscosité dynamique turbulente LES | $\text{Pa}\cdot\text{s}$ | `fields.mu_t`, `fields.mu_t_node` | `fields%mu_t`, `fields%mu_t_node` |
-| $\Phi, S$ | Scalaire passif (polluant) et concentration sédimentaire | $-, -$ | `fields.phi`, `fields.S` | `fields%phi`, `fields%S` |
+| $\Phi, S, B$ | Scalaire passif (polluant), sédiments et biomasse biofilm | $-, -, \text{kg}\cdot\text{m}^{-3}$ | `fields.phi`, `fields.S`, `fields.B` | `fields%phi`, `fields%S`, `fields%B` |
+| $Re_K, n_{\text{eff}}$ | Reynolds poreux et coefficient de Manning effectif | $-, \text{s}\cdot\text{m}^{-1/3}$ | `compute_biofilm_hydraulic_metrics` | `compute_biofilm_hydraulic_metrics` |
 | $w_s, M_{\text{bed}}$ | Vitesse de chute et stock déposé au lit | $\text{m}\cdot\text{s}^{-1}, \text{m}\cdot S$ | `sediment.w_s0`, `fields.bed_mass` | `cfg%sediment%w_s0`, `fields%bed_mass` |
 | $(x_p, y_p, \varphi_p, w_x, w_y)$ | Particule lagrangienne volumique VSM | $\text{m}, -, \text{m}$ | `solver.particles[m]` (`VsmParticle`) | `solver%particles(m)` (`vsm_particle_t`) |
 | $\mathbf{n}, \kappa$ | Normale unitaire et courbure d'interface | $-, \text{m}^{-1}$ | `fields.norm_x`, `fields.norm_y`, `fields.kappa` | `fields%curvature` (et normales locales) |

@@ -14,8 +14,9 @@ Le dictionnaire complet s'organise autour des **sections et blocs JSON réels** 
 6. **`initial_condition`** (alias `initial_conditions`) : Géométrie initiale de la fraction volumique $C$ et champs initiaux
 7. **`solver`** : Couplage vitesse-pression (AL, AAL, C-AAL, Monolithique, Projection), solveur de Krylov et préconditionneur
 8. **`vof`** et **`markers`** : Advection VOF, reconstruction géométrique, limiteurs TVD et marqueurs lagrangiens CVI
-9. **`obstacles`** : Tableau d'obstacles immergés `BOX` / `CYLINDER` (pénalisation de Darcy-Brinkman)
+9. **`obstacles`** : Tableau d'obstacles immergés `BOX` / `CYLINDER` / `ROUGH_BED_SINUS` / `ROUGH_BED_PEBBLES` (pénalisation de Darcy-Brinkman)
 10. **`output`** : Répertoire, préfixe de cas, intervalles VTK/logs et diagnostics CSV
+11. **`vsm`**, **`scalar_rotation`**, **`scalar_transport`**, **`sediment`**, **`turbulence`** et **`biofilm`** : Transport lagrangien VSM-CVI, sédiments actifs, modèles LES (et rugosité $k_s$) et biofilm poreux Darcy-Brinkman-Stokes (Paliers B0–B4)
 
 :::note
 Les clés sont sensibles à la casse. Lorsqu'une valeur par défaut diffère légèrement entre `Config.hpp` (C++) et `module_config.f90` (Fortran), les deux valeurs exactes sont explicitement indiquées (`C++ / Fortran`) : il est donc recommandé de renseigner explicitement les paramètres critiques dans le fichier JSON pour garantir une parité stricte.
@@ -78,10 +79,12 @@ Les clés sont sensibles à la casse. Lorsqu'une valeur par défaut diffère lé
 | `physics.Pr` | `double` | `0.71` | $> 0.0$ | Nombre de Prandtl $\nu / \alpha$. |
 | `physics.T_ref` | `double` | `0.0` | Réel $[\text{K}]$ ou adim. | Température de référence pour la flottabilité de Boussinesq (et initialisation si compressible). |
 | `physics.beta` | `double` | `3.33e-3` / `3.41e-3` | $\ge 0.0\,\text{K}^{-1}$ | Coefficient de dilatation thermique volumique. |
-| `physics.viscosity_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"EXPONENTIAL"` (et `"ASYMMETRIC_EXPONENTIAL"` en C++) | Modèle de viscosité spatiale en monophasique ($\mu(y) = \mu_0 \exp(a((y-e)/e)^2)$ si `"EXPONENTIAL"`). |
+| `physics.viscosity_model` | `string` | `"CONSTANT"` | `"CONSTANT"`, `"EXPONENTIAL"`, `"ASYMMETRIC_EXPONENTIAL"` (C++), `"HERSCHEL_BULKLEY"`, `"CARREAU_YASUDA"` | Modèle rhéologique de viscosité du fluide 1 (exponentiel spatial ou non-newtonien Papanastasiou / Carreau-Yasuda). |
 | `physics.visc_mu0` | `double` | `1.85e-5` / `1.0e-3` | $> 0.0\,\text{Pa}\cdot\text{s}$ | Viscosité de référence $\mu_0$ du modèle exponentiel. |
 | `physics.visc_a` | `double` | `0.02` / `2.0` | Réel | Coefficient d'amplitude $a$ du modèle exponentiel. |
 | `physics.visc_e` | `double` | `0.01` | $> 0.0\,\text{m}$ | Échelle caractéristique $e$ du modèle exponentiel. |
+| `physics.hb_K`, `hb_n`, `hb_tau_y`, `hb_m_reg`, `hb_gamma_min`, `hb_mu_max` | `double` | `1.0`, `1.0`, `0.0`, `200.0`, `1e-6`, `50.0` | — | Paramètres Herschel-Bulkley Papanastasiou du fluide 1 (`viscosity_model = "HERSCHEL_BULKLEY"`). |
+| `physics.cy_mu0`, `cy_mu_inf`, `cy_lambda`, `cy_n`, `cy_a` | `double` | `10.0`, `1e-3`, `1.0`, `0.5`, `2.0` | — | Paramètres Carreau-Yasuda du fluide 1 (`viscosity_model = "CARREAU_YASUDA"`). |
 | `physics.source_term` (alias `f`) | `double` | `1.0` | Réel quelconque | Alias du terme source scalaire en mode `"LAPLACIAN"`. |
 
 #### 3.2. Sous-Blocs `physics.fluid1` et `physics.fluid2`
@@ -191,9 +194,11 @@ Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. **C++17 et For
 
 | Clé JSON | Type | Défaut (C++ / Fortran) | Options / Plage | Description Physique et Numérique |
 | :--- | :--- | :--- | :--- | :--- |
-| `type` | `string` | `"BOX"` | `"BOX"`, `"CYLINDER"` | Forme géométrique de l'obstacle immergé. |
-| `x0`, `y0`, `x1`, `y1` | `double` | `0.0` | Coordonnées $[\text{m}]$ | Bornes du rectangle $[x_0, x_1] \times [y_0, y_1]$ (si `type = "BOX"`). |
-| `xc`, `yc`, `radius` | `double` | `0.0` | Coordonnées & rayon $[\text{m}]$ | Centre $(x_c, y_c)$ et rayon $R$ du disque (si `type = "CYLINDER"`). |
+| `type` | `string` | `"BOX"` | `"BOX"`, `"CYLINDER"`, `"ROUGH_BED_SINUS"`, `"ROUGH_BED_PEBBLES"` | Forme géométrique de l'obstacle immergé ou générateur de fond rugueux. |
+| `x0`, `y0`, `x1`, `y1` | `double` | `0.0` | Coordonnées $[\text{m}]$ | Bornes du rectangle (`"BOX"`) ou emprise horizontale `[x0, x1]` et hauteur de base `y0` (`ROUGH_BED_*`). |
+| `xc`, `yc`, `radius` | `double` | `0.0` | Coordonnées & rayon $[\text{m}]$ | Centre $(x_c, y_c)$ et rayon $R$ du disque (`type = "CYLINDER"`). |
+| `amplitude`, `wavelength`, `phase` | `double` | `0.05`, `0.2`, `0.0` | $[\text{m}], [\text{m}], [\text{rad}]$ | Paramètres d'onde du lit sinusoïdal (`type = "ROUGH_BED_SINUS"`). |
+| `d50`, `spacing`, `sigma_g`, `seed` | `double` / `int` | `0.10`, `1.2*d50`, `1.0`, `42` | — | Diamètre médian, entraxe, écart-type géométrique log-normal ($\ge 1$) et graine (`type = "ROUGH_BED_PEBBLES"`). |
 | `permeability` | `double` | `1.0e-14` / `1.0e-40` | $> 0.0\,\text{m}^2$ | Perméabilité de Darcy $\mathcal{K}$ : $\mathcal{K} \le 10^{-12}$ impose un solide rigide adhérent ; $\mathcal{K} > 10^{-12}$ applique la traînée poreuse $-\frac{\mu}{\mathcal{K}}\mathbf{u}$. |
 
 ### 10. Section `output` (Sorties VTK, Journaux Console et CSV)
@@ -258,7 +263,26 @@ Déclarée sous forme de tableau JSON `"obstacles": [ { ... } ]`. **C++17 et For
 | `turbulence.two_phase_water_only` | `boolean` | `true` | `true`, `false` | Annule $\mu_t$ dans l'air ($C < 0.5$) en diphasique. |
 | `turbulence.buoyancy_damping` | `boolean` | `false` | `true`, `false` | Amortissement de Munk-Anderson via $Ri_g$ sédimentaire. |
 | `turbulence.wall_stress_model` | `string` | `"VISCOUS"` | `"VISCOUS"`, `"QUADRATIC_CD"`, `"LOG_LAW"` | Loi de contrainte $\tau_b$ au lit (`bed_Cd = 0.0025`). |
+| `turbulence.roughness_ks` | `double` | `0.0` | $\ge 0.0\,\text{m}$ | Rugosité équivalente de Nikuradse $k_s$ ($> 0$ active la loi log rugueuse $C_{\log}(z_1, k_s)$). |
 | `turbulence.fix_thermal_boussinesq_sign` | `boolean` | `false` | `true`, `false` | Active la correction de signe $-\beta(T-T_{\text{ref}})\mathbf{g}$ en thermique. |
+
+### 14. Section `biofilm` (Biofilm Poreux Darcy-Brinkman-Stokes, Monod, Rhéologie EPS & Couplage VSM)
+
+| Clé JSON (`biofilm.*`) | Type | Défaut | Options / Plage | Description Physique et Numérique |
+| :--- | :--- | :--- | :--- | :--- |
+| `enabled` | `boolean` | `false` | `true`, `false` | Active la biomasse `Biomass_B`, la porosité $\varepsilon_f$ et la traînée poreuse DBS. |
+| `perm_model` | `string` | `"KOZENY_CARMAN"` | `"KOZENY_CARMAN"`, `"CONSTANT_POROUS"` | Modèle de perméabilité inverse $\mathcal{K}^{-1}(\varepsilon_f)$. |
+| `K0_bio`, `rho_bio`, `eps_min` | `double` | `1.0e-6`, `1040.0`, `0.10` | $[\text{m}^2]$, $[\text{kg}/\text{m}^3]$, $(0,1)$ | Perméabilité de référence $K_0$, densité sèche intrinsèque et porosité plancher. |
+| `les_damping_mode`, `les_damping_exp`, `eps_turb_thresh` | `string`/`double` | `"POROSITY_POWER"`, `2.0`, `0.99` | `"POROSITY_POWER"`, `"HARD_THRESHOLD"`, `"NONE"` | Atténuation de $\mu_t$ LES au sein du biofilm poreux. |
+| `diffusivity_model`, `diffusivity_ratio`, `allow_scalar_inside` | `string`/`double`/`bool` | `"MILLINGTON_QUIRK"`, `0.25`, `true` | `"MILLINGTON_QUIRK"`, `"CONSTANT_RATIO"` | Réduction de diffusivité intra-biofilm ($\varepsilon_f^{4/3}$ ou ratio constant). |
+| `write_diagnostics` | `boolean` | `true` | `true`, `false` | Exporte `biofilm_diagnostics.csv` (15 colonnes incluant $Re_K$, $C_f$, $n_{\text{eff}}$). |
+| `ic_type`, `ic_eps0`, `ic_x0..ic_y1`, `ic_xc..ic_radius`, `ic_smooth_delta`, `ic_layer_thickness` | `string`/`double` | `"ZERO"`, `0.25`, ... | `"ZERO"`, `"BOX"`, `"SMOOTH_BOX"`, `"DISK"`, `"CONFORMAL_BED"` | Condition initiale de porosité/biomasse sur lit plat ou épousant `ROUGH_BED_PEBBLES`. |
+| `reaction_enabled`, `growth_enabled`, `kinetics_model` | `bool`/`string` | `false`, `false`, `"MONOD"` | `"MONOD"`, `"FIRST_ORDER"` | Active le puits de substrat $\Phi$ et la croissance temporelle de $B$ (Palier B2). |
+| `mu_max`, `yield_Y`, `Ks`, `kd`, `tau_in` | `double` | `1.5e-4`, `0.45`, `0.05`, `1e-5`, `0.0` | $[1/\text{s}], -, -, [1/\text{s}], [\text{Pa}]$ | Paramètres de croissance de Monod, rendement et décroissance endogène. |
+| `k_det`, `tau_ce_bio`, `k_att`, `couple_detachment_to_sediment` | `double`/`bool` | `0.0`, `0.5`, `0.0`, `false` | $[1/\text{s}], [\text{Pa}], [1/\text{s}]$ | Érosion surfacique, réattachement depuis $S$ et couplage bidirectionnel $\Delta B \leftrightarrow \Delta S$ (synchro VSM-CVI). |
+| `time_accel`, `update_interval`, `fct_max_passes` | `double`/`int` | `1.0`, `1`, `256` | $\ge 1$ | Accélération morphodynamique multi-échelle et passes FCT $1/8$ sur $B \le B_{\max}$. |
+| `rheology_model`, `eps_hb_*`, `eps_cy_*` | `string`/`double` | `"NONE"`, ... | `"NONE"`, `"HERSCHEL_BULKLEY"`, `"CARREAU_YASUDA"` | Rhéologie non-newtonienne pondérée par la fraction EPS (Palier B3). |
+| `sigma_vm_crit`, `k_slough` | `double` | `0.0`, `0.0` | $[\text{Pa}]$, $[1/\text{s}]$ | Seuil critique de von Mises et taux de *sloughing* cohésif volumique. |
 
 ---
 

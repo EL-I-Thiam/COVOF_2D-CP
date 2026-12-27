@@ -243,5 +243,22 @@ Un filtre FCT Jacobi borné à `0.125 * cap_sum` sur les 8 voisins actifs résor
 
 - **Équations discrètes :** Calcul du tenseur $\nabla\mathbf{u}$ au centre MAC ($g_{11}, g_{22}$ aux centres ; $g_{12}, g_{21}$ moyennés sur les 4 coins), puis évaluation de $\nu_t$ (`SMAGORINSKY`, `WALE` avec $S^d_{33}$, `VREMAN`, `PARABOLIC_ROUSE`), masquage nul dans `solid_mask /= 0` et l'air (`two_phase_water_only`), amortissement Munk-Anderson $(1 + 10\max(0, Ri_g))^{-1/4}$. Les diffusivités effectives $\Gamma_{\text{eff}} = \Gamma_0 + \mu_t/(\rho \text{Sc}_t)$ et $k_{\text{eff}} = k_{\text{th}} + C_p \mu_t/\text{Pr}_t$ sont évaluées aux faces par moyenne harmonique $2\Gamma_L\Gamma_R / (\Gamma_L + \Gamma_R)$.
 - **Localisation :**
-  - C++17 : `InterfaceTracker::update_turbulence_viscosity` (`InterfaceTracker.cpp`), `laminar_mu_cell` + `solve_energy` (`NavierStokesSolver.cpp`), `build_effective_diffusivity` (`ScalarVsmSolver.cpp`).
+  - C++17 : `COVOF_2D-C++/include/covof/InterfaceTracker.hpp` (`update_turbulence_viscosity`, `step_biofilm_growth`, `compute_biofilm_hydraulic_metrics`), `InterfaceTracker.cpp`, `NavierStokesSolver.cpp` (`laminar_mu_cell`, `solve_energy`), `ScalarVsmSolver.cpp` (`build_effective_diffusivity`).
   - Fortran 2018 : `module_interface_vof.f90`, `module_navier_stokes.f90`, `module_scalar_vsm.f90`.
+
+---
+
+## 4.11. Fonds Rugueux, Biofilm DBS, Rhéologie et Couplage Bidirectionnel (Paliers B0–B4)
+
+- **Palier B0 (`ROUGH_BED_SINUS` / `ROUGH_BED_PEBBLES` & Nikuradse $k_s$) :**
+  - Génération paramétrique des obstacles immergés dans `Config.cpp` (`l. 599–645`) et `module_config.f90` (galets log-normaux de paramètres $d_{50}, \sigma_g$, graine déterministe LCG).
+  - Loi logarithmique rugueuse `nikuradse_log_coeff` (`Types.hpp`, l. 429–437 ; `module_config.f90`) appliquée dans la contrainte pariétale sédimentaire (`ScalarVsmSolver.cpp` / `module_scalar_vsm.f90`) et au calcul des indicateurs de frottement.
+- **Paliers B1–B2 (DBS Kozeny–Carman, Cinétique de Monod & FCT $1/8$) :**
+  - Inverse de perméabilité $\mathcal{K}^{-1}(\varepsilon_f)$ ajouté à `fields.inv_K` et atténuation LES dans `InterfaceTracker::update_turbulence_viscosity` / `module_interface_vof.f90`.
+  - Puits réactif de Monod intégré aux étapes scalaires de `Phi` et évolution de `fields.B` dans `InterfaceTracker::step_biofilm_growth` (`InterfaceTracker.cpp`, l. 1063–1316) / `vof_step_biofilm_growth` (`module_interface_vof.f90`) avec limiteur FCT isotrope $1/8$ maintenant $0 \le B \le (1 - \varepsilon_{\min})\rho_{\mathrm{bio}}$ en MPI pur.
+- **Palier B3 (Rhéologie EPS/Fluide & *Sloughing* de von Mises) :**
+  - `eval_herschel_bulkley_mu` (régularisation de Papanastasiou) et `eval_carreau_yasuda_mu` (`Types.hpp`, l. 488–525 ; `module_interface_vof.f90`, l. 837–872) évalués au sein de `eval_fluid_rheo` (`InterfaceTracker.cpp`, l. 452 / l. 713). Lorsque `KRIEGER_DOUGHERTY` s'applique conjointement, la viscosité de mélange multiplie `mu1_eff *= ...` (préservant intégralement la loi non-newtonienne sous-jacente).
+  - Contrainte équivalente de von Mises calculée à partir du tenseur visqueux/EPS et déclenchement du taux `k_slough` au-delà de `sigma_vm_crit`.
+- **Palier B4 (Synchronisation Particulaire `VSM_CVI` Bidirectionnelle & $Re_K / C_f / n_{\mathrm{eff}}$) :**
+  - Dans `Simulation.cpp` (`l. 995–1015`) et `module_simulation.f90` (`l. 1030–1045`), `S_pre_bio` est sauvegardé avant `step_biofilm_growth` ; dès que `bio_changed = true` modifie `fields.S` sous `VSM_CVI`, `ScalarVsmSolver::apply_eulerian_delta_to_particles` (`ScalarVsmSolver.cpp`, l. 3662) / `vsm_apply_eulerian_delta_to_particles` (`module_scalar_vsm.f90`, l. 4565–4629) transfère exactement $\Delta S_{\mathrm{bio}}$ aux particules par recouvrement (P2G + FLIP conservatif + ré-ensemencement $P \times P$ des cellules nouvellement chargées), puis `update_physical_properties` actualise $\rho(C,S)$ et $\mu(C,S)$.
+  - `compute_biofilm_hydraulic_metrics` (`InterfaceTracker.cpp`, l. 1318 ; `module_interface_vof.f90`, l. 2558–2628) évalue $Re_K$ exclusivement sur le cœur poreux dense ($\varepsilon_f \le 0.95$ et $K^{-1} > 1.0$) ainsi que $C_f$ et $n_{\mathrm{eff}}$ exportés dans `biofilm_diagnostics.csv`.
