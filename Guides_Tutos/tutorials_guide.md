@@ -4370,3 +4370,85 @@ cd Guides_Tutos/Regression_Suite
 
 1. **`biofilm_diagnostics.csv` :** Suivre simultanément le biovolume total, la masse érodée/réattachée et les trois indicateurs hydrauliques exportés à chaque pas de diagnostic : `re_k_max`, `cf_eff` et `n_manning_eff`.
 2. **ParaView :** Superposer l'isocontour `PhaseIndicator = 0.5` (surface libre), la géométrie des galets (`solid_mask`), `Biomass_B` ($B$), `Scalar_Phi` (consommation réactive de nutriments), `Scalar_S` (flocs et biomasse arrachée sur particules `VSM_CVI`) et `Velocity`.
+
+---
+
+# Tutoriel 26 — Conformité El Ouafa 2023/2024 & Vincent 2004/2014 (`R26`–`R29`)
+
+Ce tutoriel montre comment activer et vérifier en C++17 et Fortran 2018 les quatre fonctionnalités clés de la mise en conformité 2026 :
+
+## 1. Cavité 2D Monolithique avec `AB2` + `BT_PCD_GMG` (`R26`)
+
+```json
+{
+  "physics": {
+    "enable_convection": true,
+    "convective_linearization": "AB2",
+    "fluid1": { "rho": 1.0, "mu": 0.01 }
+  },
+  "solver": {
+    "type": "MONOLITHIC",
+    "linear_solver": "BICGSTAB2",
+    "use_precond": true,
+    "precond_type": "BT_PCD_GMG",
+    "tol": 1.0e-10
+  }
+}
+```
+
+## 2. Tube de Choc de Sod 2D Adimensionnel (`R27`)
+
+```json
+{
+  "physics": {
+    "compressible": true,
+    "flow_regime": "ALL_MACH",
+    "enable_ssp_rk3_momentum": true,
+    "enable_energy": true,
+    "T_ref": 1.0,
+    "fluid1": { "rho": 1.0, "mu": 1.0e-4, "eos": "IDEAL_GAS", "r_gas": 1.0, "gamma": 1.4, "cv": 2.5 }
+  },
+  "initial_condition": {
+    "type": "SOD_SHOCK_TUBE",
+    "center_x": 0.5, "p_left": 1.0, "T_left": 1.0, "p_right": 0.1, "T_right": 0.8
+  },
+  "solver": { "type": "MONOLITHIC", "precond_type": "BT_SBP_GMG", "tol": 1.0e-10 }
+}
+```
+
+## 3. Cylindre Rigide en Cisaillement de Couette SVP / 4 Viscosités (`R28`)
+
+```json
+{
+  "physics": {
+    "enable_two_phase": true,
+    "viscous_model": "TENSORIAL",
+    "tensorial_nvl": "NVL3",
+    "kappa_ratio": 2.0, "zeta_ratio": 2.0, "eta_ratio": 1.0, "lambda_ratio": 0.0,
+    "fluid1": { "rho": 1.0, "mu": 1000.0 },
+    "fluid2": { "rho": 1.0, "mu": 1.0 }
+  }
+}
+```
+
+## 4. Lagrangien Augmenté Algébrique `3AL` + Projection Correctrice (`R29`)
+
+```json
+{
+  "solver": {
+    "type": "AAL",
+    "adaptative_al": true,
+    "aal_mode": "ALGEBRAIC",
+    "aal_projection_corrector": true,
+    "k_aal": 100.0,
+    "tol": 1.0e-10
+  }
+}
+```
+
+## 5. Vérification Automatisée C++17 ↔ Fortran 2018
+
+```bash
+cd Guides_Tutos/Regression_Suite
+./run_regression.sh --cases R26,R27,R28,R29
+```

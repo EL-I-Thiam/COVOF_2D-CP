@@ -791,4 +791,12 @@ double MpiComm::global_sum(const Mesh2D& mesh, double local_val) {
     return global_val;
 }
 
+bool MpiComm::global_all_bool(const Mesh2D& mesh, bool local_val) {
+    if (mesh.num_procs <= 1) return local_val;
+    int loc_i = local_val ? 1 : 0;
+    int glob_i = 0;
+    MPI_Allreduce(&loc_i, &glob_i, 1, MPI_INT, MPI_LAND, mesh.comm);
+    return (glob_i != 0);
+}
+
 } // namespace covof

@@ -60,6 +60,14 @@ public:
     double visc_e = 0.01;
     // Déclaration de variable typée
     double visc_mu0 = 1.85e-5;
+    // Décomposition tensorielle en 4 viscosités (Caltagirone & Vincent 2001 / Vincent JCP 2014)
+    std::string viscous_model = "NEWTONIAN"; ///< "NEWTONIAN" (défaut) ou "TENSORIAL" (SVP/ITPM)
+    std::string tensorial_nvl = "NVL3";      ///< "NVL1", "NVL2", "NVL3", "NVL4"
+    double kappa_ratio = 2.0;                ///< kappa_v / mu_c (élongation)
+    double zeta_ratio  = 2.0;                ///< zeta / mu_e (cisaillement pur aux nœuds)
+    double eta_ratio   = 1.0;                ///< eta / mu_e (terme croisé/rotation aux nœuds)
+    double lambda_ratio = 0.0;               ///< lambda_v / mu_c (0 incomp., -2/3 comp.)
+    bool has_lambda_ratio = false;
     double hb_K = 1.0e-3;
     double hb_n = 1.0;
     double hb_tau_y = 0.0;

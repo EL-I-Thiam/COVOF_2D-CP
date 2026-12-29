@@ -430,7 +430,77 @@ inline void compute_harmonic_mu_nodes(const Mesh2D& mesh, FlowFields& fields) {
         }
     }
 }
+inline double eval_nvl_mu(double c_val, double mu1, double mu2, const std::string& nvl_mode, bool is_elongation) {
+    const double c_cl = std::clamp(c_val, 0.0, 1.0);
+    if (nvl_mode == "NVL1") {
+        return (c_cl >= 0.5) ? mu1 : mu2;
+    }
+    if (nvl_mode == "NVL2") {
+        return (1.0 - c_cl) * mu2 + c_cl * mu1;
+    }
+    if (nvl_mode == "NVL4" && is_elongation) {
+        return (1.0 - c_cl) * mu2 + c_cl * mu1;
+    }
+    const double den = c_cl * mu2 + (1.0 - c_cl) * mu1;
+    return (mu1 * mu2) / std::max(1.0e-30, den);
+}
 } // namespace
+
+void InterfaceTracker::compute_tensorial_viscosities(const Mesh2D& mesh, FlowFields& fields) {
+    if (viscous_model != "TENSORIAL") return;
+    fields.ensure_tensorial_allocated(mesh);
+
+    const int nx = mesh.nx_local;
+    const int ny = mesh.ny_local;
+    const double lam_rat = has_lambda_ratio ? lambda_ratio : (compressible ? (-2.0 / 3.0) : 0.0);
+    const bool has_mut = (turbulence.enabled && !fields.mu_t.empty());
+    const bool use_cs = (enable_two_phase && enable_svof_smoothing && !fields.C_s.empty());
+
+    if (enable_two_phase) {
+        std::vector<double>& c_src = use_cs ? fields.C_s : fields.C;
+        MpiComm::sync_cell_scalar(mesh, c_src);
+        if (mesh.is_boundary_left)   for (int j = 0; j <= ny + 1; ++j) c_src[mesh.cell_idx(0, j)]      = c_src[mesh.cell_idx(1, j)];
+        if (mesh.is_boundary_right)  for (int j = 0; j <= ny + 1; ++j) c_src[mesh.cell_idx(nx + 1, j)] = c_src[mesh.cell_idx(nx, j)];
+        if (mesh.is_boundary_bottom) for (int i = 0; i <= nx + 1; ++i) c_src[mesh.cell_idx(i, 0)]      = c_src[mesh.cell_idx(i, 1)];
+        if (mesh.is_boundary_top)    for (int i = 0; i <= nx + 1; ++i) c_src[mesh.cell_idx(i, ny + 1)] = c_src[mesh.cell_idx(i, ny)];
+        if (mesh.is_boundary_left && mesh.is_boundary_bottom)  c_src[mesh.cell_idx(0, 0)]           = c_src[mesh.cell_idx(1, 1)];
+        if (mesh.is_boundary_right && mesh.is_boundary_bottom) c_src[mesh.cell_idx(nx + 1, 0)]      = c_src[mesh.cell_idx(nx, 1)];
+        if (mesh.is_boundary_left && mesh.is_boundary_top)     c_src[mesh.cell_idx(0, ny + 1)]      = c_src[mesh.cell_idx(1, ny)];
+        if (mesh.is_boundary_right && mesh.is_boundary_top)    c_src[mesh.cell_idx(nx + 1, ny + 1)] = c_src[mesh.cell_idx(nx, ny)];
+
+        for (int j = 0; j <= ny + 1; ++j) {
+            for (int i = 0; i <= nx + 1; ++i) {
+                const int idx = mesh.cell_idx(i, j);
+                const double mt = has_mut ? fields.mu_t[idx] : 0.0;
+                const double mu_c = eval_nvl_mu(c_src[idx], fluid1.mu, fluid2.mu, tensorial_nvl, true) + mt;
+                fields.kappa_v[idx]  = kappa_ratio * mu_c;
+                fields.lambda_v[idx] = lam_rat * mu_c;
+            }
+        }
+        for (int j = 1; j <= ny + 1; ++j) {
+            for (int i = 1; i <= nx + 1; ++i) {
+                const double c_mu = 0.25 * (c_src[mesh.cell_idx(i - 1, j - 1)] +
+                                            c_src[mesh.cell_idx(i,     j - 1)] +
+                                            c_src[mesh.cell_idx(i - 1, j)] +
+                                            c_src[mesh.cell_idx(i,     j)]);
+                const int n_idx = mesh.node_idx(i, j);
+                const double mt_nd = (has_mut && !fields.mu_t_node.empty()) ? fields.mu_t_node[n_idx] : 0.0;
+                const double mu_e = eval_nvl_mu(c_mu, fluid1.mu, fluid2.mu, tensorial_nvl, false) + mt_nd;
+                fields.zeta_node[n_idx] = zeta_ratio * mu_e;
+                fields.eta_node[n_idx]  = eta_ratio  * mu_e;
+            }
+        }
+    } else {
+        for (size_t k = 0; k < fields.mu.size(); ++k) {
+            fields.kappa_v[k]  = kappa_ratio * fields.mu[k];
+            fields.lambda_v[k] = lam_rat     * fields.mu[k];
+        }
+        for (size_t k = 0; k < fields.mu_node.size(); ++k) {
+            fields.zeta_node[k] = zeta_ratio * fields.mu_node[k];
+            fields.eta_node[k]  = eta_ratio  * fields.mu_node[k];
+        }
+    }
+}
 
 void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields& fields, bool skip_rho_update) {
     // Déclaration de variable typée
@@ -637,6 +707,7 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
             }
             compute_harmonic_mu_nodes(mesh, fields);
         }
+        compute_tensorial_viscosities(mesh, fields);
         // Retour de fonction
         return;
     }
@@ -822,6 +893,7 @@ void InterfaceTracker::update_physical_properties(const Mesh2D& mesh, FlowFields
             }
         }
     }
+    compute_tensorial_viscosities(mesh, fields);
 }
 
 void InterfaceTracker::update_turbulence_viscosity(const Mesh2D& mesh, FlowFields& fields) {

@@ -37,12 +37,12 @@ public:
             case Type::LINEAR:
                 return props.chi_T;
             case Type::IDEAL_GAS: {
-                double p_pos = std::max(1.0, p);
+                double p_pos = std::max(1.0e-12, p);
                 return 1.0 / p_pos;
             }
             case Type::NASG: {
-                double p_total = std::max(1.0, p + props.p_inf);
-                double rho_pos = std::max(1.0e-3, rho);
+                double p_total = std::max(1.0e-12, p + props.p_inf);
+                double rho_pos = std::max(1.0e-12, rho);
                 return std::max(0.0, 1.0 - rho_pos * props.b_nasg) / p_total;
             }
             default:
@@ -60,7 +60,7 @@ public:
             case Type::LINEAR:
                 return props.rho * (1.0 + props.chi_T * (p - p_ref));
             case Type::IDEAL_GAS: {
-                double T_pos = std::max(1.0, T);
+                double T_pos = std::max(1.0e-12, T);
                 double r = (props.r_gas > 0.0) ? props.r_gas : 287.05;
                 return p / (r * T_pos);
             }
@@ -71,7 +71,7 @@ public:
                 double r_eff = (props.cv > 0.0)
                                    ? ((gamma - 1.0) * props.cv)
                                    : ((props.r_gas > 0.0) ? props.r_gas : (gamma - 1.0) * 717.5);
-                double T_pos = std::max(1.0, T);
+                double T_pos = std::max(1.0e-12, T);
                 double p_num = p + p_inf;
                 double denom = r_eff * T_pos + b * p_num;
                 if (denom > 1.0e-30 && p_num > 0.0) {
@@ -90,14 +90,14 @@ public:
     static double compute_beta_thermal(Type type, const FluidProperties& props, double p, double T, double rho) {
         switch (type) {
             case Type::IDEAL_GAS: {
-                double T_pos = std::max(1.0, T);
+                double T_pos = std::max(1.0e-12, T);
                 return -1.0 / T_pos;
             }
             case Type::NASG: {
-                double p_total = std::max(1.0, p + props.p_inf);
+                double p_total = std::max(1.0e-12, p + props.p_inf);
                 double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
                 double cv = (props.cv > 0.0) ? props.cv : ((props.r_gas > 0.0) ? props.r_gas / (gamma - 1.0) : 717.5);
-                double rho_pos = std::max(1.0e-3, rho);
+                double rho_pos = std::max(1.0e-12, rho);
                 return -rho_pos * (gamma - 1.0) * cv / p_total;
             }
             default:
@@ -117,10 +117,10 @@ public:
         double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
         if (type == Type::NASG) {
             double cv = (props.cv > 0.0) ? props.cv : ((props.r_gas > 0.0) ? props.r_gas / (gamma - 1.0) : 717.5);
-            double covol = (rho > 1.0e-6) ? std::max(0.0, 1.0 / rho - props.b_nasg) : 0.0;
-            return std::max(1.0, (e_int - props.q_nasg - props.p_inf * covol) / cv);
+            double covol = (rho > 1.0e-12) ? std::max(0.0, 1.0 / rho - props.b_nasg) : 0.0;
+            return std::max(1.0e-12, (e_int - props.q_nasg - props.p_inf * covol) / cv);
         }
-        double u = std::max(1.0, e_int);
+        double u = std::max(1.0e-12, e_int);
         double r = (props.r_gas > 0.0) ? props.r_gas : ((props.cv > 0.0) ? (gamma - 1.0) * props.cv : 287.05);
         return (gamma - 1.0) / r * u;
     }
@@ -139,12 +139,12 @@ public:
             case Type::IDEAL_GAS: {
                 double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
                 double r = (props.r_gas > 0.0) ? props.r_gas : 287.05;
-                return std::sqrt(gamma * r * std::max(1.0, T));
+                return std::sqrt(gamma * r * std::max(1.0e-12, T));
             }
             case Type::NASG: {
                 double gamma = (props.gamma > 1.0) ? props.gamma : 1.4;
-                double rho_pos = std::max(1.0e-3, rho);
-                double p_total = std::max(1.0, p + props.p_inf);
+                double rho_pos = std::max(1.0e-12, rho);
+                double p_total = std::max(1.0e-12, p + props.p_inf);
                 double denom = std::max(1.0e-12, rho_pos * std::max(1.0e-6, 1.0 - props.b_nasg * rho_pos));
                 return std::sqrt(gamma * p_total / denom);
             }

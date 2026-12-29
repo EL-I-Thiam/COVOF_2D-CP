@@ -120,7 +120,8 @@ def run_solver(
         rc = res.returncode
     except subprocess.TimeoutExpired as exc:
         elapsed = time.perf_counter() - t0
-        log_text = (exc.stdout or "") + f"\n[TIMEOUT après {timeout_s}s]\n"
+        raw_out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        log_text = raw_out + f"\n[TIMEOUT après {timeout_s}s]\n"
         rc = 124
 
     log_path = out_dir / "simulation.log"
@@ -900,6 +901,92 @@ def evaluate_single(case: Dict[str, Any], engine: str, timeout_s: int) -> Tuple[
             metrics["full_river_re_k"] = re_k
             metrics["full_river_cf"] = cf
             notes.append(f"river:biovol={metrics['full_river_biovolume']:.4f},Ms={m_susp:.2e},ReK={re_k:.2f}")
+
+        elif check_kind == "bt_pcd_gmg":
+            fields_sub = {}
+            for sn, (_, out_dir, lmet, _, _) in sub_outputs.items():
+                tag = f"{cid}__{sn}"
+                _, _, f1 = assemble_vtr_step(out_dir, tag, -1)
+                check_array_finite(f1)
+                u_m = float(np.max(np.abs(f1["Velocity_X"])))
+                div_m = max(float(np.max(np.abs(f1["Divergence"]))), lmet.get("log_div_max", 0.0))
+                metrics[f"{sn}_u_max"] = u_m
+                metrics[f"{sn}_div_max"] = div_m
+                assert div_m <= thr["max_div"], f"{sn}: div_max={div_m:.3e}"
+                assert u_m > 0.5, f"{sn}: u_max={u_m:.3e}"
+                fields_sub[sn] = f1["Velocity_X"]
+            mpi_diff = float(np.max(np.abs(fields_sub["cav_pcd_gmg_seq"] - fields_sub["cav_pcd_gmg_mpi4"])))
+            metrics["mpi_diff"] = mpi_diff
+            assert mpi_diff <= thr["max_mpi_diff"], f"MPI seq vs np4 diff={mpi_diff:.3e}"
+            notes.append(f"div={metrics['cav_pcd_gmg_seq_div_max']:.2e}, mpi_diff={mpi_diff:.2e}")
+
+        elif check_kind == "comp_sod_2d":
+            _, out_dir, _, _, _ = sub_outputs["main"]
+            tag = cid
+            _, _, f1 = assemble_vtr_step(out_dir, tag, -1)
+            check_array_finite(f1)
+            u_m = float(np.max(np.abs(f1["Velocity_X"])))
+            p_min = float(np.min(f1["Pressure"]))
+            p_max = float(np.max(f1["Pressure"]))
+            t_min = float(np.min(f1["Temperature"]))
+            rho_min = float(np.min(f1["Density"]))
+            metrics.update({"u_max": u_m, "p_min": p_min, "p_max": p_max, "t_min": t_min, "rho_min": rho_min})
+            assert p_min > 0.0 and t_min > 0.0 and rho_min > 0.0, f"Positivité violée: p={p_min}, T={t_min}, rho={rho_min}"
+            assert u_m >= thr["min_u_max"], f"Onde de choc Sod absente: u_max={u_m:.3e}"
+            assert p_min <= thr["max_p_min"], f"Plancher p EOS semble bloqué à 1.0: p_min={p_min:.3f}"
+            assert t_min <= thr["max_t_min"], f"Plancher T EOS semble bloqué à 1.0: t_min={t_min:.3f}"
+            notes.append(f"u_max={u_m:.3f}, p=[{p_min:.3f},{p_max:.3f}], T_min={t_min:.3f}")
+
+        elif check_kind == "tensorial_svp":
+            _, od_n, _, _, _ = sub_outputs["newt_sp"]
+            _, od_t, _, _, _ = sub_outputs["tens_sp"]
+            _, _, fn = assemble_vtr_step(od_n, f"{cid}__newt_sp", -1)
+            _, _, ft = assemble_vtr_step(od_t, f"{cid}__tens_sp", -1)
+            check_array_finite(fn); check_array_finite(ft)
+            equiv_du = float(max(np.max(np.abs(fn["Velocity_X"] - ft["Velocity_X"])),
+                                 np.max(np.abs(fn["Velocity_Y"] - ft["Velocity_Y"]))))
+            metrics["equiv_du"] = equiv_du
+            assert equiv_du <= thr["max_equiv_diff"], f"Équivalence Tensoriel(2,2,1,0)!=Newtonien: {equiv_du:.3e}"
+
+            _, od_c, lmet_c, _, _ = sub_outputs["couette_svp"]
+            _, _, fc = assemble_vtr_step(od_c, f"{cid}__couette_svp", -1)
+            check_array_finite(fc)
+            C = fc["PhaseIndicator"]
+            u = fc["Velocity_X"]
+            v = fc["Velocity_Y"]
+            ny_c, nx_c = C.shape
+            dx_c = 1.0 / nx_c
+            dudx = np.gradient(u, dx_c, axis=1)
+            dudy = np.gradient(u, dx_c, axis=0)
+            dvdx = np.gradient(v, dx_c, axis=1)
+            dvdy = np.gradient(v, dx_c, axis=0)
+            D_norm = np.sqrt(dudx**2 + dvdy**2 + 0.5 * (dudy + dvdx)**2)
+            om_z = 0.5 * (dvdx - dudy)
+            sol = np.zeros_like(C, dtype=bool)
+            sol[1:-1, 1:-1] = (C[1:-1, 1:-1] > 0.99) & (C[:-2, 1:-1] > 0.99) & (C[2:, 1:-1] > 0.99) & (C[1:-1, :-2] > 0.99) & (C[1:-1, 2:] > 0.99)
+            flu = np.zeros_like(C, dtype=bool)
+            flu[1:-1, :] = (C[1:-1, :] < 0.01)
+            ratio_d = float(np.mean(D_norm[sol]) / max(1e-12, float(np.mean(D_norm[flu]))))
+            omega_mean = float(np.mean(om_z[sol]))
+            metrics["couette_strain_ratio"] = ratio_d
+            metrics["couette_omega_z"] = omega_mean
+            metrics["couette_div_max"] = lmet_c.get("log_div_max", float(np.max(np.abs(fc["Divergence"]))))
+            assert ratio_d <= thr["max_strain_ratio"], f"Déformation solide trop élevée D_sol/D_flu={ratio_d:.4f}"
+            assert thr["min_omega_z"] <= omega_mean <= thr["max_omega_z"], f"Rotation rigide hors cible omega_z={omega_mean:.4f}"
+            notes.append(f"equiv={equiv_du:.1e}, D_sol/D_flu={100*ratio_d:.2f}%, om_z={omega_mean:.3f}")
+
+        elif check_kind == "aal_3al_proj":
+            for sn, (_, out_dir, lmet, _, _) in sub_outputs.items():
+                tag = f"{cid}__{sn}"
+                _, _, f1 = assemble_vtr_step(out_dir, tag, -1)
+                check_array_finite(f1)
+                u_m = float(np.max(np.hypot(f1["Velocity_X"], f1["Velocity_Y"])))
+                div_m = max(float(np.max(np.abs(f1["Divergence"]))), lmet.get("log_div_max", 0.0))
+                metrics[f"{sn}_u_max"] = u_m
+                metrics[f"{sn}_div_max"] = div_m
+                lim = thr["max_div_3al"] if sn == "3al_proj" else thr["max_div_phys"]
+                assert div_m <= lim, f"{sn}: div_max={div_m:.3e} > {lim:.3e}"
+                notes.append(f"{sn}:div={div_m:.2e}")
 
     except AssertionError as exc:
         return False, total_time, metrics, str(exc)

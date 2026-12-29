@@ -62,6 +62,11 @@ public:
      * @brief Réduit la somme globale d'un scalaire sur tous les processus MPI (ex: intégrales)
      */
     static double global_sum(const Mesh2D& mesh, double local_val);
+
+    /**
+     * @brief Réduction logique globale AND sur tous les processus MPI
+     */
+    static bool global_all_bool(const Mesh2D& mesh, bool local_val);
 };
 
 } // namespace covof

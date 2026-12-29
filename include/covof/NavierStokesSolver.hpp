@@ -4,6 +4,7 @@
 #include "Field.hpp"
 #include "Config.hpp"
 #include "CSRMatrix.hpp"
+#include "Multigrid2D.hpp"
 #include "EOS.hpp"
 #include <vector>
 
@@ -24,6 +25,7 @@ public:
     bool enable_convection = true;
     std::string convective_scheme = "UPWIND";
     std::string viscosity_model = "CONSTANT";
+    std::string viscous_model = "NEWTONIAN";
     // Déclaration de variable typée
     bool enable_energy = false;
     // Déclaration de variable typée
@@ -44,6 +46,8 @@ public:
     double Pr = 0.71;
     // Déclaration de variable typée
     std::string solver_type = "AUGMENTED_LAGRANGIAN";
+    std::string precond_type = "JACOBI";
+    SolverOptions::MultigridOptions mg_cfg;
     std::string time_scheme = "EULER"; ///< "EULER", "GEAR", "BDF2"
     std::string convective_linearization = "PICARD"; ///< "PICARD", "ADAMS_BASHFORTH", "AB2", "NEWTON"
     // Déclaration de variable typée
@@ -55,6 +59,7 @@ public:
     double t0_ref = 0.0;
     double u0_ref = 0.0;
     double p0_ref = 0.0;
+    std::string aal_mode = "PHYSICAL";
     double sigma_surf = 0.0;
     // Déclaration de variable typée
     int uzawa_iter = 1;
@@ -234,6 +239,13 @@ public:
     std::vector<double> u_bnd_W, u_bnd_E, u_bnd_S, u_bnd_N;
     std::vector<double> v_bnd_W, v_bnd_E, v_bnd_S, v_bnd_N;
     std::vector<double> schur_bnd_W, schur_bnd_E, schur_bnd_S, schur_bnd_N;
+    // Stencils 5-points structurés (pour GMG 2D, RB-SSOR et PCD)
+    std::vector<double> u_aW, u_aE, u_aS, u_aN, u_aP;
+    std::vector<double> v_aW, v_aE, v_aS, v_aN, v_aP;
+    std::vector<double> schur_aW, schur_aE, schur_aS, schur_aN, schur_aP;
+    std::vector<double> pcd_aW, pcd_aE, pcd_aS, pcd_aN, pcd_aP;
+    std::vector<double> mg_aW, mg_aE, mg_aS, mg_aN, mg_aP;
+    Multigrid2D schur_mg, pcd_mg, u_mg, v_mg;
     // Déclaration de variable typée
     std::vector<double> diag_u;
     // Déclaration de variable typée
@@ -269,6 +281,16 @@ public:
      * @brief Construit les matrices locales des blocs Fuu, Fvv et du complément de Schur pour le préconditionneur
      */
     void assemble_preconditioner_blocks(const FlowFields& fields, double dt);
+
+    /**
+     * @brief Applique le couplage hors-diagonale F_uv sur rhs_u (rhs_u -= F_uv * r_v) pour BGS supérieur
+     */
+    void apply_Fuv(const FlowFields& fields, const std::vector<double>& rv_halo, std::vector<double>& rhs_u) const;
+
+    /**
+     * @brief Opérateur convectif scalaire N_p^(1) dans l'espace de pression pour PCD (El Ouafa C&F 2023 Éq. 21c)
+     */
+    void apply_Np(const FlowFields& fields, const std::vector<double>& phi_halo, std::vector<double>& np_out) const;
 
     /**
      * @brief Convertit les champs décalés (u, v, p) en vecteur 1D distribué

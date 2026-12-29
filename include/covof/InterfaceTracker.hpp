@@ -28,6 +28,13 @@ public:
     double visc_e = 0.01;
     // Déclaration de variable typée
     double visc_mu0 = 1.85e-5;
+    std::string viscous_model = "NEWTONIAN";
+    std::string tensorial_nvl = "NVL3";
+    double kappa_ratio = 2.0;
+    double zeta_ratio  = 2.0;
+    double eta_ratio   = 1.0;
+    double lambda_ratio = 0.0;
+    bool has_lambda_ratio = false;
     double hb_K = 1.0e-3;
     double hb_n = 1.0;
     double hb_tau_y = 0.0;
@@ -74,6 +81,13 @@ public:
         visc_e = cfg.visc_e;
         // Calcul et assignation numérique
         visc_mu0 = cfg.visc_mu0;
+        viscous_model = cfg.viscous_model;
+        tensorial_nvl = cfg.tensorial_nvl;
+        kappa_ratio = cfg.kappa_ratio;
+        zeta_ratio = cfg.zeta_ratio;
+        eta_ratio = cfg.eta_ratio;
+        lambda_ratio = cfg.lambda_ratio;
+        has_lambda_ratio = cfg.has_lambda_ratio;
         hb_K = cfg.hb_K;
         hb_n = cfg.hb_n;
         hb_tau_y = cfg.hb_tau_y;
@@ -117,6 +131,7 @@ public:
      * @brief Lissage SVOF de la fonction couleur par filtre de Helmholtz (Fluids 2021, Éq. 4-5)
      */
     void smooth_svof_helmholtz(const Mesh2D& mesh, FlowFields& fields);
+    void compute_tensorial_viscosities(const Mesh2D& mesh, FlowFields& fields);
 
     /**
      * @brief Lissage par diffusion parabolique pour courbure CSF (Fluids 2024, Étape 4)

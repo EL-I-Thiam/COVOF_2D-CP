@@ -75,21 +75,45 @@ public:
     std::string get_name() const override { return "SSOR"; }
 };
 
+struct CSRILU0 {
+    int nrows = 0;
+    std::vector<int> row_ptr;
+    std::vector<int> col_idx;
+    std::vector<int> diag_pos;
+    std::vector<double> lu_vals;
+
+    void factorize(const class CSRMatrix& mat);
+    void solve(const std::vector<double>& rhs, int offset, std::vector<double>& sol) const;
+};
+
+/**
+ * @brief Préconditionneur Red-Black SSOR à parité globale MPI
+ */
+class RBSSORPreconditioner : public PreconditionerBase {
+public:
+    const NavierStokesSolver* ns_solver = nullptr;
+    double omega = 1.0;
+
+    void init(const NavierStokesSolver* solver) override;
+    void update(const FlowFields& fields, double dt) override;
+    void apply(const std::vector<double>& z, std::vector<double>& r) const override;
+    std::string get_name() const override { return "RB_SSOR"; }
+};
+
 /**
  * @brief Préconditionneur ILU(0) (Incomplete LU à remplissage nul)
  * Factorisation incomplète locale sur chaque sous-domaine Cartésien.
  */
 class ILU0Preconditioner : public PreconditionerBase {
 public:
-    // Calcul et assignation numérique
     const NavierStokesSolver* ns_solver = nullptr;
-    // Déclaration de variable typée
     std::vector<double> ilu_diag;
+    CSRILU0 ilu_u, ilu_v, ilu_p;
+    bool use_csr_ilu = false;
 
     void init(const NavierStokesSolver* solver) override;
     void update(const FlowFields& fields, double dt) override;
     void apply(const std::vector<double>& z, std::vector<double>& r) const override;
-    // Déclaration de variable typée
     std::string get_name() const override { return "ILU0"; }
 };
 
@@ -124,6 +148,13 @@ public:
     mutable std::vector<double> ru_halo;
     mutable std::vector<double> r_v;
     mutable std::vector<double> rv_halo;
+    mutable std::vector<double> pcd_tmp;
+    mutable std::vector<double> pcd_rhs;
+    mutable std::vector<double> rp_visc;
+    mutable std::vector<double> b_mg_u;
+    mutable std::vector<double> b_mg_v;
+    const FlowFields* fields_ptr = nullptr;
+    double last_dt = 1.0;
 
     void init(const NavierStokesSolver* solver) override;
     void update(const FlowFields& fields, double dt) override;

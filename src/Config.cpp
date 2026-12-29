@@ -263,6 +263,37 @@ bool Config::load_from_json(const std::string& filepath) {
         visc_e = get_double(model_block, "visc_e", visc_e);
         // Calcul et assignation numérique
         visc_mu0 = get_double(model_block, "visc_mu0", visc_mu0);
+        viscous_model = get_string(model_block, "viscous_model", viscous_model);
+        {
+            std::string vm_up = viscous_model;
+            std::transform(vm_up.begin(), vm_up.end(), vm_up.begin(), ::toupper);
+            if (vm_up == "TENSORIAL" || vm_up == "SVP" || vm_up == "ITPM" ||
+                vm_up == "SPLIT_VISCOUS" || vm_up == "CALTAGIRONE_VINCENT") {
+                viscous_model = "TENSORIAL";
+            } else {
+                viscous_model = "NEWTONIAN";
+            }
+        }
+        tensorial_nvl = get_string(model_block, "tensorial_nvl", tensorial_nvl);
+        {
+            std::string nvl_up = tensorial_nvl;
+            std::transform(nvl_up.begin(), nvl_up.end(), nvl_up.begin(), ::toupper);
+            if (nvl_up == "NVL1" || nvl_up == "DISCONTINUOUS" || nvl_up == "HEAVISIDE") {
+                tensorial_nvl = "NVL1";
+            } else if (nvl_up == "NVL2" || nvl_up == "ARITHMETIC") {
+                tensorial_nvl = "NVL2";
+            } else if (nvl_up == "NVL4" || nvl_up == "MIXED") {
+                tensorial_nvl = "NVL4";
+            } else {
+                tensorial_nvl = "NVL3";
+            }
+        }
+        kappa_ratio = get_double(model_block, "kappa_ratio", kappa_ratio);
+        zeta_ratio  = get_double(model_block, "zeta_ratio", zeta_ratio);
+        eta_ratio   = get_double(model_block, "eta_ratio", eta_ratio);
+        has_lambda_ratio = !extract_value(model_block, "lambda_ratio").empty();
+        lambda_ratio = has_lambda_ratio ? get_double(model_block, "lambda_ratio", 0.0)
+                                        : (compressible ? (-2.0 / 3.0) : 0.0);
         hb_K         = get_double(model_block, "hb_K", hb_K);
         hb_n         = get_double(model_block, "hb_n", hb_n);
         hb_tau_y     = get_double(model_block, "hb_tau_y", hb_tau_y);
@@ -391,6 +422,7 @@ bool Config::load_from_json(const std::string& filepath) {
         else if (type_str == "VORTEX_SHEAR") init_cond.type = InitialConditionType::VORTEX_SHEAR;
         // Branche alternative conditionnelle
         else if (type_str == "RAYLEIGH_TAYLOR") init_cond.type = InitialConditionType::RAYLEIGH_TAYLOR;
+        else if (type_str == "SOD_SHOCK_TUBE" || type_str == "SOD") init_cond.type = InitialConditionType::SOD_SHOCK_TUBE;
         // Branche par défaut
         else init_cond.type = InitialConditionType::SINGLE_PHASE;
 
@@ -427,6 +459,10 @@ bool Config::load_from_json(const std::string& filepath) {
         init_cond.jet_width = get_double(ic_block, "jet_width", init_cond.jet_width);
         init_cond.p_init = get_double(ic_block, "p_init", init_cond.p_init);
         init_cond.p_init = get_double(ic_block, "p0", init_cond.p_init);
+        init_cond.p_init = get_double(ic_block, "p_left", init_cond.p_init);
+        init_cond.p_right = get_double(ic_block, "p_right", init_cond.p_right);
+        init_cond.T_left  = get_double(ic_block, "T_left",  init_cond.T_left);
+        init_cond.T_right = get_double(ic_block, "T_right", init_cond.T_right);
     }
 
     // 6. Solveur linéaire
@@ -471,6 +507,14 @@ bool Config::load_from_json(const std::string& filepath) {
         solver.t0_ref = get_double(sol_block, "t0_ref", solver.t0_ref);
         solver.u0_ref = get_double(sol_block, "u0_ref", solver.u0_ref);
         solver.p0_ref = get_double(sol_block, "p0_ref", solver.p0_ref);
+        solver.aal_mode = get_string(sol_block, "aal_mode", solver.aal_mode);
+        std::transform(solver.aal_mode.begin(), solver.aal_mode.end(), solver.aal_mode.begin(), ::toupper);
+        if (solver.aal_mode == "3AL" || solver.aal_mode == "ALGEBRAIC") {
+            solver.aal_mode = "ALGEBRAIC";
+        } else {
+            solver.aal_mode = "PHYSICAL";
+        }
+        solver.aal_projection_corrector = get_bool(sol_block, "aal_projection_corrector", solver.aal_projection_corrector);
         // Calcul et assignation numérique
         solver.uzawa_iter = get_int(sol_block, "uzawa_iter", solver.uzawa_iter);
         // Calcul et assignation numérique
@@ -482,8 +526,27 @@ bool Config::load_from_json(const std::string& filepath) {
 
         std::string p_up = solver.precond_type;
         std::transform(p_up.begin(), p_up.end(), p_up.begin(), ::toupper);
-        if (p_up == "BLOCK" || p_up == "BLOCK_TRIANGULAR" || p_up == "BLOCK_PRECONDITIONER" || p_up == "SCHUR") {
+        if (p_up == "BLOCK" || p_up == "BLOCK_TRIANGULAR" || p_up == "BLOCK_PRECONDITIONER" ||
+            p_up == "BLOCK_PRECOND" || p_up == "SCHUR" || p_up == "BT_SBP" || p_up == "BT-SBP") {
             solver.precond_type = "BLOCK_TRIANGULAR";
+        } else if (p_up == "BT_SBP_GMG" || p_up == "BT-SBP-GMG" || p_up == "BT_GMG" || p_up == "GMG") {
+            solver.precond_type = "BT_SBP_GMG";
+        } else if (p_up == "BT_PCD_GMG" || p_up == "BT-PCD-GMG" || p_up == "PCD_GMG") {
+            solver.precond_type = "BT_PCD_GMG";
+        } else if (p_up == "BT_PCD" || p_up == "BT-PCD" || p_up == "PCD") {
+            solver.precond_type = "BT_PCD";
+        } else if (p_up == "RB_SSOR" || p_up == "RB-SSOR" || p_up == "RB_GS" || p_up == "RB-GS") {
+            solver.precond_type = "RB_SSOR";
+        }
+        std::string mg_block = extract_value(sol_block, "multigrid");
+        if (mg_block.empty()) mg_block = extract_value(json, "multigrid");
+        if (!mg_block.empty()) {
+            solver.multigrid.enabled       = get_bool(mg_block,   "enabled",       solver.multigrid.enabled);
+            solver.multigrid.max_levels    = get_int(mg_block,    "max_levels",    solver.multigrid.max_levels);
+            solver.multigrid.nu_pre        = get_int(mg_block,    "nu_pre",        solver.multigrid.nu_pre);
+            solver.multigrid.nu_post       = get_int(mg_block,    "nu_post",       solver.multigrid.nu_post);
+            solver.multigrid.coarse_sweeps = get_int(mg_block,    "coarse_sweeps", solver.multigrid.coarse_sweeps);
+            solver.multigrid.omega         = get_double(mg_block, "omega",         solver.multigrid.omega);
         }
         steady_state_tol = get_double(sol_block, "steady_state_tol", steady_state_tol);
     }

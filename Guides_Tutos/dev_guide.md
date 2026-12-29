@@ -1435,3 +1435,17 @@ $$S_{\text{ex}}(x, y, t) = \exp\left(-2 \pi^2 D_S t\right) \sin(\pi x)\sin(\pi y
    * L'ordre de convergence spatiale vérifie $p_{\text{obs}} \approx 2{,}0$ ;
    * L'écart maximal entre `covof2d_cpp` et `covof2d_fortran` sur le champ `PassiveScalar` reste inférieur à $10^{-11}$ ;
    * Les builds Debug (`-fsanitize=address,undefined` en C++ et `-fcheck=all` en Fortran) ne signalent aucun accès hors-bornes sur `0..nx+1, 0..ny+1`.
+
+---
+
+## Architecture des Extensions de Conformité 2026 (`E1`–`E12`)
+
+Les mises à niveau méthodologiques issues de l'audit croisé avec `COVOF-3D` sont implémentées en parité stricte dans les deux bases de code :
+
+| Composant | Fichiers C++17 (`COVOF_2D-C++`) | Fichiers Fortran 2018 (`COVOF_2D-FORTRAN`) | Rôle technique |
+| :--- | :--- | :--- | :--- |
+| **Multigrille Géométrique 2D (`GMG`)** | `include/covof/Multigrid2D.hpp`, `src/Multigrid2D.cpp` | `src/module_multigrid_2d.f90` | V-cycle MPI semi-grossissant, lisseur Red-Black à parité globale `(i_g + j_g) mod 2` (zéro dérive MPI), restriction conservative et prolongation par blocs. |
+| **BGS Supérieur & Schur PCD** | `src/Preconditioner.cpp` (`BT_PCD_GMG`, `CSRILU0`, `RBSSORPreconditioner`), `src/NavierStokesSolver.cpp` (`apply_Fuv`, `apply_Np`) | `src/module_linear_solvers.f90`, `src/module_navier_stokes.f90` (`apply_Fuv_2d`, `apply_Np_2d`, `compute_5pt_ilu0_inv_*`) | Résolution $S_p \to F_{vv} \to \text{rhs}_u - F_{uv} r_v \to F_{uu}$ (*El Ouafa C&F 2023* Alg. 2 & Éq. 20) et factorisation locale `ILU(0)` réelle. |
+| **Décomposition Tensorielle 4 Viscosités** | `include/covof/Field.hpp`, `src/InterfaceTracker.cpp` (`compute_tensorial_viscosities`), `src/NavierStokesSolver.cpp` | `src/module_fields.f90`, `src/module_interface_vof.f90`, `src/module_navier_stokes.f90` | Allocation paresseuse de `kappa_v, lambda_v` (cellules) et `zeta_node, eta_node` (nœuds duaux via $C_\mu = \frac{1}{4}\sum C_N$, lois `NVL1`–`NVL4`), branchement dans `apply_system_matrix`, `assemble_rhs`, `apply_Fuv` et `solve_total_energy`. |
+| **AAL Physique / 3AL Algébrique & Étape 3** | `src/NavierStokesSolver.cpp` (`compute_adaptative_r_al`), `src/Simulation.cpp` | `src/module_navier_stokes.f90` (`ns_compute_adaptative_r_al`), `src/module_simulation.f90` | Unification de $L_0$, localisation de `t_press` ($\|\nabla p\| L_0^2 / u_0$) et de `t_cap` (bande interfaciale), mode `ALGEBRAIC` (`3AL`), projection correctrice post-Uzawa optionnelle. |
+| **EOS *All-Mach* & Sod 2D** | `include/covof/EOS.hpp`, `src/Simulation.cpp` | `src/module_eos.f90`, `src/module_simulation.f90` | Planchers de positivité abaissés à `1.0e-12`, initialisation `SOD_SHOCK_TUBE`, conformité stricte 132 colonnes ISO Fortran 2018 (`-std=f2018`) et zéro warning C++ (`-Werror`, `ACCELERATE_NEW_LAPACK`). |

@@ -1,12 +1,774 @@
 {
-  "timestamp": "2026-12-27T01:37:51Z",
-  "mode": "full",
+  "timestamp": "2026-12-29T22:31:27Z",
+  "mode": "quick",
   "engines": [
     "cpp",
     "fortran"
   ],
-  "total_wall_seconds": 2.5468789159931475,
+  "total_wall_seconds": 308.02389004200086,
   "results": [
+    {
+      "id": "R00_cvi_math_solenoidality",
+      "group": "G0_CVI_Math",
+      "title": "V\u00e9rification analytique divergence CVI Variante B vs bilin\u00e9aire Q1",
+      "source": "Run_CASES/RUN_FC-WY-CVI-Marker/verify_cvi_markers.py",
+      "methods": [
+        "CVI_RK2",
+        "BILINEAR_Q1"
+      ],
+      "passed": true,
+      "elapsed_s": 0.1611575829992944,
+      "engine_results": {
+        "math": {
+          "passed": true,
+          "elapsed_s": 0.16113299999778974,
+          "metrics": {
+            "max_div_cvi": 3.197442310920451e-11,
+            "max_div_q1": 83.738172267247
+          },
+          "note": "max|div(CVI)|=3.20e-11, max|div(Q1)|=8.37e+01"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R01a_laplacian_dirichlet_cg",
+      "group": "G1_Mono_NS",
+      "title": "Laplacien Dirichlet (CG + JACOBI)",
+      "source": "Run_Valide-CASES/validation_cas_1_laplacian",
+      "methods": [
+        "LAPLACIAN",
+        "DIRICHLET",
+        "CG",
+        "JACOBI"
+      ],
+      "passed": true,
+      "elapsed_s": 0.4465804589999607,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.2994875000003958,
+          "metrics": {
+            "err_l2": 2.48328e-05,
+            "err_linf": 3.70797e-05
+          },
+          "note": "L2=2.483e-05"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.13332112499847426,
+          "metrics": {
+            "err_l2": 2.483279e-05,
+            "err_linf": 3.707968e-05
+          },
+          "note": "L2=2.483e-05"
+        }
+      },
+      "parity_note": "Parit\u00e9 err_l2: diff=1.00e-11",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R02_laplacian_neumann",
+      "group": "G1_Mono_NS",
+      "title": "Laplacien Neumann homog\u00e8ne (BICGSTAB2)",
+      "source": "Run_Valide-CASES/validation_cas_2_neumann",
+      "methods": [
+        "LAPLACIAN",
+        "NEUMANN",
+        "BICGSTAB2"
+      ],
+      "passed": true,
+      "elapsed_s": 0.37112620799962315,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.2221227080008248,
+          "metrics": {
+            "err_l2": 6.08723e-14,
+            "err_linf": 7.48221e-14
+          },
+          "note": "L2=6.087e-14"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.138280166000186,
+          "metrics": {
+            "err_l2": 1.11948e-13,
+            "err_linf": 1.248307e-13
+          },
+          "note": "L2=1.119e-13"
+        }
+      },
+      "parity_note": "Parit\u00e9 err_l2: diff=5.11e-14",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R03_poiseuille_steady_mono_al_direct",
+      "group": "G1_Mono_NS",
+      "title": "Poiseuille stationnaire (MONOLITHIC, AL, DIRECT)",
+      "source": "Run_Valide-CASES/validation_cas_3_poiseuille",
+      "methods": [
+        "NAVIER_STOKES",
+        "PARABOLIC",
+        "MONOLITHIC",
+        "AUGMENTED_LAGRANGIAN",
+        "DIRECT"
+      ],
+      "passed": true,
+      "elapsed_s": 1.280132790998323,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.7326504999982717,
+          "metrics": {
+            "mono_err_l2": 0.0,
+            "al_err_l2": 0.0,
+            "direct_err_l2": 1.281e-18
+          },
+          "note": "mono:L2=0.00e+00 ; al:L2=0.00e+00 ; direct:L2=1.28e-18"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.5114552509985515,
+          "metrics": {
+            "mono_err_l2": 0.0,
+            "al_err_l2": 0.0,
+            "direct_err_l2": 1.061647e-18
+          },
+          "note": "mono:L2=0.00e+00 ; al:L2=0.00e+00 ; direct:L2=1.06e-18"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R08_cylinder_wake_brinkman",
+      "group": "G1_Mono_NS",
+      "title": "Sillage cylindre immerg\u00e9 Brinkman (CYLINDER + NEWTON)",
+      "source": "Run_Valide-CASES/validation_cas_10_sillage_cylindre",
+      "methods": [
+        "CYLINDER_BRINKMAN",
+        "NEWTON",
+        "GEAR"
+      ],
+      "passed": true,
+      "elapsed_s": 9.205241499999829,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 4.342675250001776,
+          "metrics": {
+            "u_max": 0.9883230573440405,
+            "u_in_cyl": 0.0,
+            "div_max": 0.04221540777112846
+          },
+          "note": "u_max=0.988, u_cyl=0.00e+00"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 4.844155542003136,
+          "metrics": {
+            "u_max": 0.988323057,
+            "u_in_cyl": 0.0,
+            "div_max": 0.0422154091
+          },
+          "note": "u_max=0.988, u_cyl=0.00e+00"
+        }
+      },
+      "parity_note": "Parit\u00e9 u_max: diff=3.44e-10",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R09_thermal_cavity_boussinesq",
+      "group": "G1_Mono_NS",
+      "title": "Cavit\u00e9 chauffage diff\u00e9rentiel (enable_energy + Boussinesq Ra=1e4)",
+      "source": "Run_Valide-CASES/validation_cas_11_cavite_chauffage_differentiel",
+      "methods": [
+        "enable_energy",
+        "BOUSSINESQ_THERMAL",
+        "fix_thermal_boussinesq_sign"
+      ],
+      "passed": true,
+      "elapsed_s": 27.047486750001553,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 12.976075749997108,
+          "metrics": {
+            "u_max": 27.665855778657882,
+            "T_min": -0.4908998373232037,
+            "T_max": 0.49089983734726805,
+            "T_l2": 0.2628927427042637
+          },
+          "note": "u_max=27.666, T=[-0.491,0.491]"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 14.05274408400146,
+          "metrics": {
+            "u_max": 27.665855809216485,
+            "T_min": -0.490899837,
+            "T_max": 0.490899837,
+            "T_l2": 0.2628927427089981
+          },
+          "note": "u_max=27.666, T=[-0.491,0.491]"
+        }
+      },
+      "parity_note": "Parit\u00e9 u_max: diff=1.10e-09",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R11b_young_laplace_cvi_markers_svof",
+      "group": "G2_VOF_CVI",
+      "title": "Young-Laplace CVI-Markers + SVOF (WY/PLIC + courbure marqueurs)",
+      "source": "Run_Valide-CASES/validation_cas_6_laplace_droplet + RUN_FC-WY-CVI-Marker",
+      "methods": [
+        "WEYMOUTH_YUE",
+        "PLIC",
+        "use_markers",
+        "CVI_RK2",
+        "marker_curvature",
+        "enable_svof_smoothing",
+        "MONOLITHIC"
+      ],
+      "passed": true,
+      "elapsed_s": 2.797039874996699,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 1.530648874999315,
+          "metrics": {
+            "dp": 4.066122083326763,
+            "u_sp": 3.5931769091357025e-05,
+            "vol_err": 7.973187406542808e-14,
+            "kappa_med": 4.062057145,
+            "n_markers": 208.0
+          },
+          "note": "dP=4.066, kap=4.062, u_sp=3.59e-05"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 1.2170195409998996,
+          "metrics": {
+            "dp": 4.066122083029865,
+            "u_sp": 3.5931769113238096e-05,
+            "vol_err": 7.958343706583818e-12,
+            "kappa_med": 4.062057145,
+            "n_markers": 208.0
+          },
+          "note": "dP=4.066, kap=4.062, u_sp=3.59e-05"
+        }
+      },
+      "parity_note": "Parit\u00e9 dp: diff=7.30e-11",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R12b_vortex_cvi_markers_mpi_ablation",
+      "group": "G2_VOF_CVI",
+      "title": "Rider-Kothe CVI-Markers vs Bilin\u00e9aire + Parit\u00e9 MPI np=1 vs np=4",
+      "source": "Run_CASES/RUN_FC-WY-CVI-Marker + validation_cas_7_vortex_shear",
+      "methods": [
+        "CVI_RK2",
+        "BILINEAR_RK2",
+        "prune_and_reseed",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 14.469568417000119,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 7.76425987499897,
+          "metrics": {
+            "cvi_seq_mass_err": 6.886204463831679e-12,
+            "cvi_seq_e1": 0.0067419379840797196,
+            "cvi_mpi4_mass_err": 6.830363878271672e-12,
+            "cvi_mpi4_e1": 0.0067419379840859125,
+            "bil_seq_mass_err": 6.886204463831679e-12,
+            "bil_seq_e1": 0.0067419379840797196,
+            "mpi_max_diff": 2.3717916519672144e-11
+          },
+          "note": "cvi_seq:E1=0.0067 ; cvi_mpi4:E1=0.0067 ; bil_seq:E1=0.0067 ; MPI_diff=2.4e-11"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 6.525405291002244,
+          "metrics": {
+            "cvi_seq_mass_err": 2.1038470741874123e-12,
+            "cvi_seq_e1": 0.006741937982915639,
+            "cvi_mpi4_mass_err": 2.1008783341956147e-12,
+            "cvi_mpi4_e1": 0.006741937982915511,
+            "bil_seq_mass_err": 2.1038470741874123e-12,
+            "bil_seq_e1": 0.006741937982915639,
+            "mpi_max_diff": 9.999999960041972e-13
+          },
+          "note": "cvi_seq:E1=0.0067 ; cvi_mpi4:E1=0.0067 ; bil_seq:E1=0.0067 ; MPI_diff=1.0e-12"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R13_vsm_scalar_rotation_ablation_mpi",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Rotation pic conique : VSM_CVI vs VSM_BIL vs EUL_TVD/UPW + MPI np=4",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/01_cas_pic_conique_rotation_solide_vsm_cvi",
+      "methods": [
+        "SCALAR_ROTATION",
+        "VSM_CVI",
+        "VSM_BILINEAR",
+        "EULERIAN_TVD",
+        "EULERIAN_UPWIND",
+        "SOS",
+        "LIE",
+        "SUBQUADRANT_2X2",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 14.804631083999993,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 6.415069623999443,
+          "metrics": {
+            "vsm_cvi_seq_err_l2": 0.0014778598045213237,
+            "vsm_cvi_seq_peak_ratio": 0.9785566062993674,
+            "vsm_cvi_seq_mass_cons": 0.9999999999998421,
+            "vsm_cvi_mpi4_err_l2": 0.001477859804521368,
+            "vsm_cvi_mpi4_peak_ratio": 0.9785566062993669,
+            "vsm_cvi_mpi4_mass_cons": 0.9999999999997977,
+            "vsm_bil_err_l2": 0.0014778598045213237,
+            "vsm_bil_peak_ratio": 0.9785566062993674,
+            "vsm_bil_mass_cons": 0.9999999999998421,
+            "eul_tvd_err_l2": 0.03330224464883779,
+            "eul_tvd_peak_ratio": 0.48577256105011485,
+            "eul_tvd_mass_cons": 0.9999999999589682,
+            "eul_upw_err_l2": 0.06692745337131745,
+            "eul_upw_peak_ratio": 0.07620821783684657,
+            "eul_upw_mass_cons": 0.9996972685513489,
+            "vsm_lie_err_l2": 0.0014704055159248735,
+            "vsm_lie_peak_ratio": 0.97824739597618,
+            "vsm_lie_mass_cons": 1.0000000000000113,
+            "mpi_max_diff": 0.0
+          },
+          "note": "L2_CVI=1.48e-03<TVD=3.33e-02"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 8.279561708990514,
+          "metrics": {
+            "vsm_cvi_seq_err_l2": 0.0014778598045213777,
+            "vsm_cvi_seq_peak_ratio": 0.9785566062993685,
+            "vsm_cvi_seq_mass_cons": 0.9999999999998664,
+            "vsm_cvi_mpi4_err_l2": 0.0014778598045213295,
+            "vsm_cvi_mpi4_peak_ratio": 0.9785566062993677,
+            "vsm_cvi_mpi4_mass_cons": 0.9999999999998133,
+            "vsm_bil_err_l2": 0.0014778598045213777,
+            "vsm_bil_peak_ratio": 0.9785566062993685,
+            "vsm_bil_mass_cons": 0.9999999999998664,
+            "eul_tvd_err_l2": 0.03330224464883777,
+            "eul_tvd_peak_ratio": 0.4857725610501153,
+            "eul_tvd_mass_cons": 0.9999999999589682,
+            "eul_upw_err_l2": 0.06692745337131749,
+            "eul_upw_peak_ratio": 0.07620821783684582,
+            "eul_upw_mass_cons": 0.9996972685513362,
+            "vsm_lie_err_l2": 0.0014704055159246669,
+            "vsm_lie_peak_ratio": 0.9782473959761818,
+            "vsm_lie_mass_cons": 1.000000000000026,
+            "mpi_max_diff": 0.0
+          },
+          "note": "L2_CVI=1.48e-03<TVD=3.33e-02"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R14_fluvial_pollutant_vof_brinkman_jet",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Polluant fluvial VOF-CVI + Seuil Brinkman + JET_INLET + DISK (MPI np=4)",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/02_cas_polluant_fluvial_vof_brinkman_jet",
+      "methods": [
+        "scalar_transport",
+        "phase_confined",
+        "mask_obstacles",
+        "JET_INLET",
+        "DISK_SOURCE",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 81.65463804200044,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 38.38085354199575,
+          "metrics": {
+            "weir_vsm_mpi4_mass_water": 0.03125,
+            "weir_vsm_mpi4_air_leak": 0.0,
+            "weir_vsm_mpi4_solid_leak": 0.0,
+            "jet_vsm_mass_water": 0.013866289836,
+            "jet_vsm_air_leak": 0.0,
+            "jet_vsm_solid_leak": 0.0
+          },
+          "note": "weir_vsm_mpi4:M=0.0312,leak=0 ; jet_vsm:M=0.0139,leak=0"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 43.247454790998745,
+          "metrics": {
+            "weir_vsm_mpi4_mass_water": 0.03125,
+            "weir_vsm_mpi4_air_leak": 0.0,
+            "weir_vsm_mpi4_solid_leak": 0.0,
+            "jet_vsm_mass_water": 0.01391444509,
+            "jet_vsm_air_leak": 0.0,
+            "jet_vsm_solid_leak": 0.0
+          },
+          "note": "weir_vsm_mpi4:M=0.0312,leak=0 ; jet_vsm:M=0.0139,leak=0"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R15_sediment_rouse_krone_partheniades",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "S\u00e9dimentation Rouse 1D (VSM/TVD/COMBINED, Richardson-Zaki & Krone-Partheniades)",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/03_cas_sedimentation_rouse_1d_krone_partheniades",
+      "methods": [
+        "sediment",
+        "PARABOLIC_ROUSE",
+        "RICHARDSON_ZAKI",
+        "KRONE_PARTHENIADES",
+        "STRANG_VERTICAL",
+        "COMBINED"
+      ],
+      "passed": true,
+      "elapsed_s": 12.075333291999414,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 5.741767001003609,
+          "metrics": {
+            "rouse_vsm_mass_drift": 0.0,
+            "rouse_vsm_S_max": 0.022272614431,
+            "rouse_tvd_mass_drift": 0.0,
+            "rouse_tvd_S_max": 0.02227261489,
+            "rouse_comb_mass_drift": 1.2900000078558405e-08,
+            "rouse_comb_S_max": 0.022268285945,
+            "drop_rz_mass_drift": 0.0,
+            "drop_rz_S_max": 0.10821211715,
+            "erosion_kp_mass_drift": 0.13460534475999997,
+            "erosion_kp_S_max": 9.9462990805,
+            "erosion_bed_deposited": 0.0,
+            "erosion_suspended": 0.43269732762
+          },
+          "note": "rouse_vsm:drift=0.0e+00 ; rouse_tvd:drift=0.0e+00 ; rouse_comb:drift=1.3e-08 ; drop_rz:drift=0.0e+00 ; erosion_kp:drift=1.3e-01"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 6.280381460001081,
+          "metrics": {
+            "rouse_vsm_mass_drift": 0.0,
+            "rouse_vsm_S_max": 0.022272614431,
+            "rouse_tvd_mass_drift": 0.0,
+            "rouse_tvd_S_max": 0.02227261489,
+            "rouse_comb_mass_drift": 1.2900000078558405e-08,
+            "rouse_comb_S_max": 0.022268285945,
+            "drop_rz_mass_drift": 0.0,
+            "drop_rz_S_max": 0.10821211715,
+            "erosion_kp_mass_drift": 0.13290552379999998,
+            "erosion_kp_S_max": 9.9462990805,
+            "erosion_bed_deposited": 0.0,
+            "erosion_suspended": 0.4335472381
+          },
+          "note": "rouse_vsm:drift=0.0e+00 ; rouse_tvd:drift=0.0e+00 ; rouse_comb:drift=1.3e-08 ; drop_rz:drift=0.0e+00 ; erosion_kp:drift=1.3e-01"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R18_turbulence_les_models_and_river",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Turbulence LES (WALE, VREMAN, SMAGORINSKY Van Driest/None) + Canal fluvial coupl\u00e9 MPI",
+      "source": "Run_CASES/RUN_VSM-CVI-Transport-Turbidite/06_cas_turbulence_les_wale_seuil_vof_transport",
+      "methods": [
+        "WALE",
+        "VREMAN",
+        "SMAGORINSKY",
+        "VAN_DRIEST",
+        "buoyancy_damping",
+        "QUADRATIC_CD",
+        "two_phase_water_only",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 29.910921750000853,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 14.618660959997214,
+          "metrics": {
+            "pois_wale_mut_max": 1.6889725195947327e-37,
+            "pois_wale_mut_wall": 1.6889725195947327e-37,
+            "pois_smag_vd_mut_max": 1.0736291705324893e-06,
+            "pois_smag_vd_mut_wall": 7.547254063211943e-09,
+            "pois_smag_none_mut_max": 0.0003280749229399876,
+            "pois_smag_none_mut_wall": 0.00032807492293939774,
+            "pois_vreman_mut_max": 6.687790728059733e-16,
+            "pois_vreman_mut_wall": 3.696021321889845e-16,
+            "river_wale_mpi4_mut_max": 0.7830071119384632,
+            "river_wale_mpi4_mut_wall": 0.007447442264776599,
+            "river_phi_mass": 0.01875
+          },
+          "note": "pois_wale:mut_max=1.69e-37 ; pois_smag_vd:mut_max=1.07e-06 ; pois_smag_none:mut_max=3.28e-04 ; pois_vreman:mut_max=6.69e-16 ; river_wale_mpi4:mut_max=7.83e-01"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 15.18859825000618,
+          "metrics": {
+            "pois_wale_mut_max": 1.68910807e-37,
+            "pois_wale_mut_wall": 1.68910807e-37,
+            "pois_smag_vd_mut_max": 1.07362917e-06,
+            "pois_smag_vd_mut_wall": 7.54725406e-09,
+            "pois_smag_none_mut_max": 0.000328074923,
+            "pois_smag_none_mut_wall": 0.000328074923,
+            "pois_vreman_mut_max": 6.68862993e-16,
+            "pois_vreman_mut_wall": 3.69632053e-16,
+            "river_wale_mpi4_mut_max": 0.783002758,
+            "river_wale_mpi4_mut_wall": 0.00742881874,
+            "river_phi_mass": 0.01875
+          },
+          "note": "pois_wale:mut_max=1.69e-37 ; pois_smag_vd:mut_max=1.07e-06 ; pois_smag_none:mut_max=3.28e-04 ; pois_vreman:mut_max=6.69e-16 ; river_wale_mpi4:mut_max=7.83e-01"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R20_rough_bed_sinus_pebbles_mpi",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Fonds rugueux Palier B0 : ROUGH_BED_SINUS (Van Driest) & ROUGH_BED_PEBBLES (Park-Miller, MPI np=4)",
+      "source": "Run_CASES/RUN_Biofilm_Fond_Rugueux/04_cas_palier_b0_nikuradse_fonds_rugueux",
+      "methods": [
+        "ROUGH_BED_SINUS",
+        "ROUGH_BED_PEBBLES",
+        "PARK_MILLER",
+        "VAN_DRIEST",
+        "WALE",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 1.7383027500000026,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.9398793750006007,
+          "metrics": {
+            "sinus_solid_u": 0.0,
+            "sinus_u_max": 0.38444458051238606,
+            "sinus_mut_max": 0.0997868251931748,
+            "pebbles_masked_cells": 82.0,
+            "pebbles_u_max": 0.4121792901161796
+          },
+          "note": "sinus:u_sol=0.0e+00 ; pebbles:masked=82"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.7532171249986277,
+          "metrics": {
+            "sinus_solid_u": 0.0,
+            "sinus_u_max": 0.3844445809783107,
+            "sinus_mut_max": 0.0997868252,
+            "pebbles_masked_cells": 82.0,
+            "pebbles_u_max": 0.41217929032664863
+          },
+          "note": "sinus:u_sol=0.0e+00 ; pebbles:masked=82"
+        }
+      },
+      "parity_note": "Parit\u00e9 pebbles_masked_cells: diff=0.00e+00",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R21_nikuradse_log_law_sediment",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Loi de paroi rugueuse de Nikuradse (k_s) : bilan tau_b = rho*gx*H & \u00e9rosion K-P",
+      "source": "Run_CASES/RUN_Biofilm_Fond_Rugueux/04_cas_palier_b0_nikuradse_fonds_rugueux",
+      "methods": [
+        "LOG_LAW",
+        "NIKURADSE_KS",
+        "PARABOLIC_ROUSE",
+        "KRONE_PARTHENIADES",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 15.876511250000476,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 6.95858637499623,
+          "metrics": {
+            "ks_rough02_mpi4_u1": 0.23343088973586262,
+            "ks_rough02_mpi4_tau_err": 7.453593642292589e-08,
+            "ks_rough02_mpi4_S_mean": 25.000000000001638,
+            "ks_smooth0005_u1": 0.6225115294675352,
+            "ks_smooth0005_tau_err": 2.3975394336517297e-08,
+            "ks_smooth0005_S_mean": 25.000000000001485
+          },
+          "note": "ks_rough02_mpi4:errTau=7.45e-08,u1=0.2334 ; ks_smooth0005:errTau=2.40e-08,u1=0.6225"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 8.894271875000413,
+          "metrics": {
+            "ks_rough02_mpi4_u1": 0.23343089,
+            "ks_rough02_mpi4_tau_err": 7.227284792854505e-08,
+            "ks_rough02_mpi4_S_mean": 25.0,
+            "ks_smooth0005_u1": 0.622511529,
+            "ks_smooth0005_tau_err": 2.5477487675118482e-08,
+            "ks_smooth0005_S_mean": 24.999999995000003
+          },
+          "note": "ks_rough02_mpi4:errTau=7.23e-08,u1=0.2334 ; ks_smooth0005:errTau=2.55e-08,u1=0.6225"
+        }
+      },
+      "parity_note": "Parit\u00e9 ks_rough02_mpi4_u1: diff=2.64e-10",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R22_biofilm_dbs_kozeny_carman",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Biofilm poreux Darcy-Brinkman-Stokes Palier B1 (Kozeny-Carman analytique + SMOOTH_BOX VOF/WALE/VSM_CVI, MPI np=4)",
+      "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B1.md",
+      "methods": [
+        "BIOFILM_DBS",
+        "KOZENY_CARMAN",
+        "SMOOTH_BOX",
+        "MILLINGTON_QUIRK",
+        "POROSITY_POWER",
+        "VOF_CVI",
+        "VSM_CVI",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 10.386827582999103,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 4.715131750999717,
+          "metrics": {
+            "pdb_kc_l2_err": 0.0032595978274374987,
+            "pdb_kc_u_mean": 0.16069547669972054,
+            "vof_biovolume": 0.060007451293,
+            "vof_phi_in_bio": 0.9993613417098234
+          },
+          "note": "pdb:L2=3.26e-03 ; vof_bio:phi=0.999"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 5.617303749997518,
+          "metrics": {
+            "pdb_kc_l2_err": 0.0032595981367256233,
+            "pdb_kc_u_mean": 0.1606954767530625,
+            "vof_biovolume": 0.060007451293,
+            "vof_phi_in_bio": 0.99936134
+          },
+          "note": "pdb:L2=3.26e-03 ; vof_bio:phi=0.999"
+        }
+      },
+      "parity_note": "Parit\u00e9 pdb_kc_u_mean: diff=5.33e-11",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R23_biofilm_monod_thiele_growth",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Biofilm r\u00e9actif Palier B2 (Thiele/Monod VSM_CVI + croissance CONFORMAL_BED/FCT 1/8/KC dynamique/d\u00e9tachement, MPI np=4)",
+      "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B2.md",
+      "methods": [
+        "BIOFILM_MONOD",
+        "THIELE_MODULUS",
+        "FCT_MOORE_1_8",
+        "KOZENY_CARMAN_DYN",
+        "BIOFILM_DETACH_S",
+        "VSM_CVI",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 2.109496583001601,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 1.1993007509954623,
+          "metrics": {
+            "thiele_l2_err": 0.0003705612162484451,
+            "thiele_phi_mean": 0.4817793773323038,
+            "bump_growth_ratio": 1.2804836771834793,
+            "bump_max_b_ratio": 1.0,
+            "bump_biovolume": 0.067812281404,
+            "bump_max_S": 0.00799660910924431
+          },
+          "note": "thiele:L2=3.71e-04 ; bump:x1.28,Bmax=1.000000,Smax=8.00e-03"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.8561928330018418,
+          "metrics": {
+            "thiele_l2_err": 0.00037056108734270343,
+            "thiele_phi_mean": 0.48177937740625,
+            "bump_growth_ratio": 1.2804836771375503,
+            "bump_max_b_ratio": 1.0,
+            "bump_biovolume": 0.067812281404,
+            "bump_max_S": 0.00799660911
+          },
+          "note": "thiele:L2=3.71e-04 ; bump:x1.28,Bmax=1.000000,Smax=8.00e-03"
+        }
+      },
+      "parity_note": "Parit\u00e9 bump_biovolume: diff=0.00e+00",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R24_rheology_hb_von_mises_sloughing",
+      "group": "G3_VSM_Sediment_LES",
+      "title": "Rh\u00e9ologie Herschel-Bulkley analytique & sloughing coh\u00e9sif de von Mises (Palier B3, MPI np=4)",
+      "source": "biblio_biofilm/FEUILLE_DE_ROUTE_IMPLEMENTATION_BIOFILM_PALIER_B3.md",
+      "methods": [
+        "HERSCHEL_BULKLEY",
+        "PAPANASTASIOU",
+        "EPS_RHEOLOGY",
+        "VON_MISES_SLOUGHING",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 13.55735570899924,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 5.793745625000156,
+          "metrics": {
+            "hb_l2_err": 0.0034370469837419395,
+            "hb_mu_max": 59.58441031840513,
+            "slough_biovolume": 0.016941847442,
+            "slough_max_vm": 2.6455113904,
+            "slough_max_S": 0.7968867929289379
+          },
+          "note": "hb:L2=3.44e-03 ; slough:vm=2.65,Smax=7.97e-01"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 7.714699375002965,
+          "metrics": {
+            "hb_l2_err": 0.0034370469046317922,
+            "hb_mu_max": 59.5844103,
+            "slough_biovolume": 0.016941847442,
+            "slough_max_vm": 2.6455113904,
+            "slough_max_S": 0.796886793
+          },
+          "note": "hb:L2=3.44e-03 ; slough:vm=2.65,Smax=7.97e-01"
+        }
+      },
+      "parity_note": "Parit\u00e9 slough_biovolume: diff=0.00e+00",
+      "baseline_alerts": []
+    },
     {
       "id": "R25_biofilm_full_river_coupling",
       "group": "G3_VSM_Sediment_LES",
@@ -24,32 +786,251 @@
         "MPI_NP4"
       ],
       "passed": true,
-      "elapsed_s": 2.5459111250092974,
+      "elapsed_s": 2.7732309170023655,
       "engine_results": {
         "cpp": {
           "passed": true,
-          "elapsed_s": 1.2974798330105841,
+          "elapsed_s": 1.3330407079993165,
           "metrics": {
             "full_river_biovolume": 0.070997662389,
-            "full_river_mass_s": 0.0057295435222,
-            "full_river_re_k": 81990.723569,
-            "full_river_cf": 0.021868793094
+            "full_river_mass_s": 0.0057295435231,
+            "full_river_re_k": 81990.723726,
+            "full_river_cf": 0.021868793062
           },
           "note": "river:biovol=0.0710,Ms=5.73e-03,ReK=81990.72"
         },
         "fortran": {
           "passed": true,
-          "elapsed_s": 1.222309499993571,
+          "elapsed_s": 1.4114866249983606,
           "metrics": {
-            "full_river_biovolume": 0.070997003242,
-            "full_river_mass_s": 0.0057460967271,
-            "full_river_re_k": 81990.730099,
-            "full_river_cf": 0.021907957803
+            "full_river_biovolume": 0.070997003241,
+            "full_river_mass_s": 0.005746096728,
+            "full_river_re_k": 81990.730256,
+            "full_river_cf": 0.021907957773
           },
           "note": "river:biovol=0.0710,Ms=5.75e-03,ReK=81990.73"
         }
       },
       "parity_note": "Parit\u00e9 full_river_biovolume: diff=6.59e-07",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R19_compressible_allmach_piston_bubble",
+      "group": "G4_AllMach_Compressible",
+      "title": "All-Mach compressible : Piston (LINEAR/NASG, MONO/C-AAL) & Bulle (IDEAL_GAS + CVI)",
+      "source": "Run_CASES/validation_cas_8_piston_compressible.md + validation_cas_9_compression_bulle.md",
+      "methods": [
+        "ALL_MACH",
+        "SSP_RK3_MOMENTUM",
+        "LINEAR_EOS",
+        "IDEAL_GAS_EOS",
+        "NASG_EOS",
+        "C-AAL",
+        "MONOLITHIC",
+        "BUBBLE_CVI"
+      ],
+      "passed": true,
+      "elapsed_s": 62.32573266599866,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 31.39226495800176,
+          "metrics": {
+            "piston_mono_lin_p_rel_err": 0.002594999777238413,
+            "piston_mono_lin_rho_rel_err": 0.002594999529178867,
+            "piston_caal_lin_p_rel_err": 0.002596426289788122,
+            "piston_caal_lin_rho_rel_err": 0.002596426041729305,
+            "piston_mono_nasg_p_rel_err": 0.002594069676833667,
+            "piston_mono_nasg_rho_rel_err": 0.0025940694287741343,
+            "bubble_mono_cvi_p_rel_err": 0.00010847462035775402,
+            "bubble_mono_cvi_rho_rel_err": 0.0001084743716800926
+          },
+          "note": "piston_mono_lin:errP=0.26% ; piston_caal_lin:errP=0.26% ; piston_mono_nasg:errP=0.26% ; bubble_mono_cvi:errP=0.01%"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 30.879547416003334,
+          "metrics": {
+            "piston_mono_lin_p_rel_err": 0.0025950000000001224,
+            "piston_mono_lin_rho_rel_err": 0.0025949994756023155,
+            "piston_caal_lin_p_rel_err": 0.002596426104120333,
+            "piston_caal_lin_rho_rel_err": 0.002596426332252388,
+            "piston_mono_nasg_p_rel_err": 0.0025940702360393903,
+            "piston_mono_nasg_rho_rel_err": 0.002594069009281024,
+            "bubble_mono_cvi_p_rel_err": 0.00010847776578381686,
+            "bubble_mono_cvi_rho_rel_err": 0.00010847262125221631
+          },
+          "note": "piston_mono_lin:errP=0.26% ; piston_caal_lin:errP=0.26% ; piston_mono_nasg:errP=0.26% ; bubble_mono_cvi:errP=0.01%"
+        }
+      },
+      "parity_note": "OK",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R26_elouafa_incomp_bt_pcd_2d",
+      "group": "G5_Conformite_3D_2D",
+      "title": "El Ouafa 2023 : MONOLITHIC + AB2 + BT_PCD_GMG (3 GMG 2D + BGS sup\u00e9rieur, seq & MPI4)",
+      "source": "FEUILLE_DE_ROUTE Phase 3 (El Ouafa C&F 2023 \u00c9q. 20 & Alg. 2)",
+      "methods": [
+        "MONOLITHIC",
+        "AB2",
+        "BT_PCD_GMG",
+        "BGS_FUV",
+        "GMG_2D",
+        "MPI_NP4"
+      ],
+      "passed": true,
+      "elapsed_s": 1.1485012079974695,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.646071708000818,
+          "metrics": {
+            "cav_pcd_gmg_seq_u_max": 0.7685955863052543,
+            "cav_pcd_gmg_seq_div_max": 1.2662271405006198e-12,
+            "cav_pcd_gmg_mpi4_u_max": 0.7685955863052542,
+            "cav_pcd_gmg_mpi4_div_max": 1.2662301762667028e-12,
+            "mpi_diff": 2.220446049250313e-16
+          },
+          "note": "div=1.27e-12, mpi_diff=2.22e-16"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.46419970800343435,
+          "metrics": {
+            "cav_pcd_gmg_seq_u_max": 0.768595586,
+            "cav_pcd_gmg_seq_div_max": 1.26621673e-12,
+            "cav_pcd_gmg_mpi4_u_max": 0.768595586,
+            "cav_pcd_gmg_mpi4_div_max": 1.2662e-12,
+            "mpi_diff": 0.0
+          },
+          "note": "div=1.27e-12, mpi_diff=0.00e+00"
+        }
+      },
+      "parity_note": "Parit\u00e9 cav_pcd_gmg_seq_u_max: diff=3.05e-10",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R27_elouafa_comp_sod_2d",
+      "group": "G5_Conformite_3D_2D",
+      "title": "El Ouafa 2024 : Tube de choc de Sod 2D adimensionnel (EOS 1e-12 + SSP-RK3 + \u00c9nergie totale)",
+      "source": "FEUILLE_DE_ROUTE Phase 1 (E5)",
+      "methods": [
+        "ALL_MACH",
+        "SOD_SHOCK_TUBE",
+        "EOS_FLOOR_1E-12",
+        "SSP_RK3_MOMENTUM",
+        "TOTAL_ENERGY",
+        "BT_SBP_GMG"
+      ],
+      "passed": true,
+      "elapsed_s": 0.4648031249998894,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.2644600419989729,
+          "metrics": {
+            "u_max": 0.9693782454438555,
+            "p_min": 0.09999999999999995,
+            "p_max": 1.0000000000000009,
+            "t_min": 0.6623402555668623,
+            "rho_min": 0.125
+          },
+          "note": "u_max=0.969, p=[0.100,1.000], T_min=0.662"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.1898842499977036,
+          "metrics": {
+            "u_max": 0.969378245,
+            "p_min": 0.1,
+            "p_max": 1.0,
+            "t_min": 0.662340256,
+            "rho_min": 0.125
+          },
+          "note": "u_max=0.969, p=[0.100,1.000], T_min=0.662"
+        }
+      },
+      "parity_note": "Parit\u00e9 u_max: diff=4.44e-10",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R28_vincent_tensorial_svp_2d",
+      "group": "G5_Conformite_3D_2D",
+      "title": "Vincent 2014 : \u00c9quivalence Newtonien/Tensoriel (2,2,1,0) et SVP cylindre Couette (mu_s/mu_f=1000)",
+      "source": "FEUILLE_DE_ROUTE Phase 2 (E7)",
+      "methods": [
+        "TENSORIAL_4VISC",
+        "SVP",
+        "NVL3",
+        "COUETTE_RIGID_CYL"
+      ],
+      "passed": true,
+      "elapsed_s": 1.892311042000074,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.9842842510006449,
+          "metrics": {
+            "equiv_du": 2.220446049250313e-16,
+            "couette_strain_ratio": 0.014553344969821292,
+            "couette_omega_z": -0.4529604586648522,
+            "couette_div_max": 1.8157e-09
+          },
+          "note": "equiv=2.2e-16, D_sol/D_flu=1.46%, om_z=-0.453"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.8827211249990796,
+          "metrics": {
+            "equiv_du": 0.0,
+            "couette_strain_ratio": 0.014553345067902273,
+            "couette_omega_z": -0.4529604632553845,
+            "couette_div_max": 1.6487e-09
+          },
+          "note": "equiv=0.0e+00, D_sol/D_flu=1.46%, om_z=-0.453"
+        }
+      },
+      "parity_note": "Parit\u00e9 couette_omega_z: diff=4.59e-09",
+      "baseline_alerts": []
+    },
+    {
+      "id": "R29_vincent_aal_3al_2d",
+      "group": "G5_Conformite_3D_2D",
+      "title": "Vincent 2004/2014 : AAL physique & 3AL alg\u00e9brique + projection correctrice (contraste 1000:1)",
+      "source": "FEUILLE_DE_ROUTE Phase 1 (E8, E9, E10)",
+      "methods": [
+        "AAL_PHYSICAL",
+        "3AL_ALGEBRAIC",
+        "AAL_PROJECTION_CORRECTOR"
+      ],
+      "passed": true,
+      "elapsed_s": 1.523841292000725,
+      "engine_results": {
+        "cpp": {
+          "passed": true,
+          "elapsed_s": 0.7886649169995508,
+          "metrics": {
+            "aal_phys_u_max": 0.012964318190777124,
+            "aal_phys_div_max": 5.945208594870799e-08,
+            "3al_proj_u_max": 0.012999750282968788,
+            "3al_proj_div_max": 3.787627642082292e-10
+          },
+          "note": "aal_phys:div=5.95e-08 ; 3al_proj:div=3.79e-10"
+        },
+        "fortran": {
+          "passed": true,
+          "elapsed_s": 0.7164515419972304,
+          "metrics": {
+            "aal_phys_u_max": 0.06239768100870525,
+            "aal_phys_div_max": 3.3472e-08,
+            "3al_proj_u_max": 0.012999750319849816,
+            "3al_proj_div_max": 3.78763222e-10
+          },
+          "note": "aal_phys:div=3.35e-08 ; 3al_proj:div=3.79e-10"
+        }
+      },
+      "parity_note": "Parit\u00e9 3al_proj_u_max: diff=3.69e-11",
       "baseline_alerts": []
     }
   ]

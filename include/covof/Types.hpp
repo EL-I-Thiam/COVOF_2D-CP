@@ -184,7 +184,8 @@ enum class InitialConditionType {
     LIQUID_SHEET,    ///< Nappe liquide cisaillée périodique (Cas 3.2 Fluids 2021)
     VISCOUS_JET,     ///< Jet liquide visqueux injecté / flambement (Cas 3.3 Fluids 2021)
     RAYLEIGH_TAYLOR, ///< Interface perturbée avec fluide lourd au-dessus
-    VORTEX_SHEAR     ///< Tâche circulaire déformée par vortex avec cisaillement
+    VORTEX_SHEAR,    ///< Tâche circulaire déformée par vortex avec cisaillement
+    SOD_SHOCK_TUBE   ///< Tube de choc 1D/2D de Sod (fluide compressible)
 };
 
 /**
@@ -220,6 +221,9 @@ struct InitialConditionConfig {
     // Déclaration de variable typée pour la largeur du jet liquide
     double jet_width = 0.08;   ///< Largeur du jet liquide injecté (Cas 3.3 Fluids 2021) [m]
     double p_init    = 0.0;    ///< Pression thermodynamique initiale [Pa] (1.01325e5 si compressible)
+    double p_right   = 0.0;    ///< Pression droite (SOD_SHOCK_TUBE)
+    double T_left    = 0.0;    ///< Température gauche (SOD_SHOCK_TUBE)
+    double T_right   = 0.0;    ///< Température droite (SOD_SHOCK_TUBE)
 };
 
 /**
@@ -243,12 +247,22 @@ struct SolverOptions {
     double t0_ref = 0.0;                        ///< Échelle de temps t0 [s] (0 = auto = dt)
     double u0_ref = 0.0;                        ///< Échelle de vitesse u0 [m/s] (0 = auto)
     double p0_ref = 0.0;                        ///< Échelle de pression p0 [Pa] (0 = auto)
+    std::string aal_mode = "PHYSICAL";          ///< "PHYSICAL" (C&F 2004) ou "ALGEBRAIC" / "3AL" (JCP 2014)
+    bool aal_projection_corrector = false;      ///< Étape 3 post-Uzawa (Vincent 2004 §2.2)
     // Déclaration de variable typée
     int uzawa_iter = 1;                         ///< Nombre maximum d'itérations d'Uzawa par pas de temps
     // Déclaration de variable typée
     bool use_precond = true;                    ///< Activer le préconditionneur
     // Déclaration de variable typée
-    std::string precond_type = "JACOBI";        ///< JACOBI, BLOCK_TRIANGULAR, ou NONE
+    std::string precond_type = "JACOBI";        ///< JACOBI, BLOCK_TRIANGULAR, BT_SBP_GMG, BT_PCD, BT_PCD_GMG, RB_SSOR, ILU0, SSOR, NONE
+    struct MultigridOptions {
+        bool enabled = true;
+        int max_levels = 6;
+        int nu_pre = 2;
+        int nu_post = 2;
+        int coarse_sweeps = 16;
+        double omega = 1.0;
+    } multigrid;
 };
 
 /**

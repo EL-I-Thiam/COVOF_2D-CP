@@ -21,6 +21,7 @@ set(SOURCES
     src/Mesh.cpp
     src/MpiComm.cpp
     src/CSRMatrix.cpp
+    src/Multigrid2D.cpp
     src/Preconditioner.cpp
     src/LinearSolver.cpp
     src/InterfaceReconstruction.cpp

@@ -220,13 +220,32 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
     }
 
     if (config.compressible) {
-        double p_init_val = (config.init_cond.p_init > 0.0) ? config.init_cond.p_init : 1.01325e5;
-        double T_init_val = (config.T_ref > 0.0) ? config.T_ref : 300.0;
-        std::fill(fields.p.begin(), fields.p.end(), p_init_val);
-        std::fill(fields.p_old.begin(), fields.p_old.end(), p_init_val);
-        std::fill(fields.T.begin(), fields.T.end(), T_init_val);
-        std::fill(fields.T_old.begin(), fields.T_old.end(), T_init_val);
-        std::fill(fields.T_nm1.begin(), fields.T_nm1.end(), T_init_val);
+        if (config.init_cond.type == InitialConditionType::SOD_SHOCK_TUBE) {
+            const double x_split = (config.init_cond.center_x > 0.0) ? config.init_cond.center_x : 0.5 * mesh.lx;
+            const double pL = (config.init_cond.p_init > 0.0) ? config.init_cond.p_init : 1.0;
+            const double pR = (config.init_cond.p_right > 0.0) ? config.init_cond.p_right : 0.1;
+            const double TL = (config.init_cond.T_left > 0.0) ? config.init_cond.T_left : ((config.T_ref > 0.0) ? config.T_ref : 1.0);
+            const double TR = (config.init_cond.T_right > 0.0) ? config.init_cond.T_right : 0.8;
+            for (int j = 0; j <= mesh.ny_local + 1; ++j) {
+                for (int i = 0; i <= mesh.nx_local + 1; ++i) {
+                    const int c = mesh.cell_idx(i, j);
+                    const bool left_side = (mesh.xc(i) <= x_split);
+                    fields.p[c] = left_side ? pL : pR;
+                    fields.T[c] = left_side ? TL : TR;
+                }
+            }
+            fields.p_old = fields.p;
+            fields.T_old = fields.T;
+            fields.T_nm1 = fields.T;
+        } else {
+            double p_init_val = (config.init_cond.p_init > 0.0) ? config.init_cond.p_init : 1.01325e5;
+            double T_init_val = (config.T_ref > 0.0) ? config.T_ref : 300.0;
+            std::fill(fields.p.begin(), fields.p.end(), p_init_val);
+            std::fill(fields.p_old.begin(), fields.p_old.end(), p_init_val);
+            std::fill(fields.T.begin(), fields.T.end(), T_init_val);
+            std::fill(fields.T_old.begin(), fields.T_old.end(), T_init_val);
+            std::fill(fields.T_nm1.begin(), fields.T_nm1.end(), T_init_val);
+        }
     }
 
     // 4. Initialisation du module d'interface et des conditions initiales
@@ -439,7 +458,7 @@ bool Simulation::init(MPI_Comm comm, const std::string& config_file) {
     }
 
     // Initialisation du champ thermique et énergie totale si activés
-    if (config.enable_energy &&
+    if (config.enable_energy && config.init_cond.type != InitialConditionType::SOD_SHOCK_TUBE &&
         (!config.compressible || std::abs(config.bc.left.T_val) > 1.0e-12 || std::abs(config.bc.right.T_val) > 1.0e-12)) {
         // Boucle spatiale sur les cellules locales selon l'axe vertical Y (ordonnées)
         for (int j = 1; j <= mesh.ny_local; ++j) {
@@ -937,6 +956,10 @@ void Simulation::run() {
                     }
                 }
             }
+            // Étape 3 optionnelle (Vincent et al. 2004 §2.2) : projection correctrice post-Uzawa
+            if (ns_solver.is_augmented_lagrangian() && config.solver.aal_projection_corrector && !config.compressible) {
+                total_iters += ns_solver.solve_standard_projection(fields, dt, *linear_solver, *precond);
+            }
         }
 
         // 7.2 Résolution de l'énergie (totale si compressible non-isotherme, thermique si Boussinesq)
@@ -1391,7 +1414,6 @@ void Simulation::export_poiseuille_unsteady_results(int total_step, double final
         if (u_exact_val > max_u_exact) max_u_exact = u_exact_val;
 
         for (int i = 1; i <= nx; ++i) {
-            double x = mesh.xc(i);
             int c = (j - 1) * nx + (i - 1);
 
             double uc = 0.5 * (fields.u[mesh.u_idx(i, j)] + fields.u[mesh.u_idx(i + 1, j)]);

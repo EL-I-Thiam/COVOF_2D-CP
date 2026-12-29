@@ -33,6 +33,21 @@ public:
     // Déclaration de variable typée
     std::vector<double> mu_node; ///< Viscosité dynamique harmonique aux nœuds (coins de maille)
 
+    // Viscosité tensorielle optionnelle en 4 composantes (Vincent JCP 2014 ; allouée si TENSORIAL)
+    std::vector<double> kappa_v;    ///< Viscosité d'élongation aux centres de mailles [Pa.s]
+    std::vector<double> lambda_v;   ///< Viscosité de dilatation/compressibilité aux centres [Pa.s]
+    std::vector<double> zeta_node;  ///< Viscosité de cisaillement pur aux nœuds duaux [Pa.s]
+    std::vector<double> eta_node;   ///< Viscosité croisée/rotation aux nœuds duaux [Pa.s]
+
+    void ensure_tensorial_allocated(const Mesh2D& mesh) {
+        const size_t n_cells = static_cast<size_t>(mesh.nx_ghost * mesh.ny_ghost);
+        const size_t n_nodes = static_cast<size_t>((mesh.nx_ghost + 1) * (mesh.ny_ghost + 1));
+        if (kappa_v.size()   != n_cells) kappa_v.assign(n_cells, 2.0e-3);
+        if (lambda_v.size()  != n_cells) lambda_v.assign(n_cells, 0.0);
+        if (zeta_node.size() != n_nodes) zeta_node.assign(n_nodes, 2.0e-3);
+        if (eta_node.size()  != n_nodes) eta_node.assign(n_nodes, 1.0e-3);
+    }
+
     // Géométrie de l'interface et tension superficielle CSF
     std::vector<double> kappa;     ///< Courbure de l'interface au centre des cellules
     // Déclaration de variable typée

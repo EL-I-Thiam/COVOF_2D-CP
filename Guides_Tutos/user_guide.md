@@ -1774,3 +1774,34 @@ plt.savefig("history_diagnostics.png")
 | **Oscillations spatiales en damier dans les zones à fort gradient** | Schéma convectif `CENTERED` utilisé alors que $Re_\Delta > 2$. | Basculer `physics.convective_scheme = "UPWIND"` ou `"TVD_SUPERBEE"`, ou raffiner `(mesh.nx, mesh.ny)`. |
 | **Dépassement ou blocage MPI lors du lancement** | Nombre de processus MPI incompatible avec `nx`, `ny`, ou rangs bloqués sur barrière suite à une erreur JSON. | Vérifier que $N_x / P_x \ge 2$ et $N_y / P_y \ge 2$, et contrôler le JSON (clés exactes, pas de virgule traînante en fin de bloc). |
 | **Clé JSON ignorée silencieusement** | Utilisation d'un ancien nom de clé (ex. `physics.rho1`, `time.t_end`, `thermal.*`, `convection.*`, `NO_SLIP`). | Consulter le Chapitre 6 : utiliser `physics.fluid1.rho`, `time.t_final`, `physics.enable_energy`, `physics.convective_*`, `DIRICHLET`, `FREE_SLIP`, `BOX`. |
+
+---
+
+## Nouveautés de Conformité Méthodologique (El Ouafa 2023/2024 & Vincent 2004/2014)
+
+Les deux moteurs 2D (`covof2d_cpp` et `covof2d_fortran`) sont désormais alignés sur l'architecture validée dans `COVOF-3D` :
+
+### 1. Préconditionneurs Bloc-Triangulaires & Multigrille 2D (`solver.precond_type`)
+| Valeur JSON | Méthode | Domaine recommandé |
+| :--- | :--- | :--- |
+| `"BT_PCD_GMG"` | Bloc-triangulaire supérieur (**BGS** $p \to v \to F_{uv} \to u$) + complément de Schur **PCD** (*El Ouafa C&F 2023*, Éq. 20) + 3 hiérarchies **Multigrille 2D Red-Black** | Écoulements incompressibles monophasiques / contrastes modérés ($O(1)$ itérations indépendant du maillage, parité MPI exacte) |
+| `"BT_SBP_GMG"` | Bloc-triangulaire supérieur (**BGS** + `apply_Fuv`) + Schur diagonal `SBP` + 3 hiérarchies **GMG 2D Red-Black** | Diphasique à forts contrastes ($\rho_1/\rho_2, \mu_1/\mu_2 \gg 1$), Brinkman, Biofilm et compressible *All-Mach* |
+| `"BT_PCD"` / `"BLOCK_TRIANGULAR"` | Variantes sans GMG (lissage Red-Black / SSOR) | Petits maillages ou débogage |
+| `"RB_SSOR"` | Lisseur Red-Black Gauss-Seidel 5-points à parité globale | Parité MPI stricte sans multigrille |
+| `"ILU0"` | Factorisation incomplète locale **ILU(0)** réelle (CSR en C++, 5-points en Fortran) | Systèmes raides non-symétriques |
+
+### 2. Décomposition Tensorielle Optionnelle en 4 Viscosités (`physics.viscous_model`)
+- Par défaut, `"NEWTONIAN"` reste actif (rétrocompatibilité totale).
+- En passant `"viscous_model": "TENSORIAL"` (*Vincent et al., JCP 2014*, SVP/ITPM), quatre viscosités indépendantes sont activées :
+  - `physics.tensorial_nvl` : `"NVL1"` (seuil), `"NVL2"` (arithmétique), `"NVL3"` (harmonique sur grille duale $C_\mu$, défaut), `"NVL4"` (mixte élongation arithmétique / cisaillement harmonique).
+  - `physics.kappa_ratio` (défaut `2.0`), `physics.zeta_ratio` (défaut `2.0`), `physics.eta_ratio` (défaut `1.0`), `physics.lambda_ratio` (défaut `0.0` incompressible, `-2/3` compressible).
+  - Avec `(2, 2, 1, 0)`, la forme tensorielle reproduit la formulation newtonienne à la précision machine ($\sim 10^{-16}$).
+
+### 3. Lagrangien Augmenté Adaptatif (`AAL` / `3AL`) & Projection Correctrice
+- `solver.aal_mode` : `"PHYSICAL"` (défaut, *Vincent C&F 2004* Éq. 14 avec gradient local $\|\nabla p\|$ invariant de jauge et terme capillaire restreint à la bande interfaciale) ou `"ALGEBRAIC"` (`3AL`, *Vincent JCP 2014* Éq. 10).
+- `solver.aal_projection_corrector` : `false` par défaut ; si `true` en régime incompressible, applique l'étape 3 (projection correctrice post-Uzawa) pour abaisser la divergence résiduelle.
+
+### 4. Régime Compressible *All-Mach* & Tube de Choc de Sod 2D
+- Les planchers de positivité EOS (`EOS.hpp` & `module_eos.f90`) sont abaissés à `1.0e-12` afin de traiter exactement les cas adimensionnels ($p_R = 0{,}1$, $T_R = 0{,}8$).
+- Nouvelle condition initiale `"initial_condition": {"type": "SOD_SHOCK_TUBE", "center_x": 0.5, "p_left": 1.0, "T_left": 1.0, "p_right": 0.1, "T_right": 0.8}`.
+- Le travail visqueux dans l'équation d'énergie totale supporte automatiquement le modèle tensoriel $(\kappa_v, \lambda_v, \zeta_v, \eta_v)$.
